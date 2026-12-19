@@ -443,25 +443,33 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
       double minScore) {
     List<RetrievalCandidate> result = List.of();
     if (knowledgeBaseIds != null && !knowledgeBaseIds.isEmpty()) {
-      List<String> kbIds = knowledgeBaseIds.stream().map(String::valueOf).toList();
-      Map<String, Object> filter =
-          category == null
-              ? Map.of("knowledgeBaseId", kbIds)
-              : Map.of("knowledgeBaseId", kbIds, "category", category);
-      Map<String, RetrievalCandidate> uniqueByChunk = new LinkedHashMap<>();
-      space.search(new VectorSearchRequest(queryVector, candidateLimit, minScore, filter)).stream()
-          .filter(hit -> hit.text() != null && !hit.text().isBlank())
-          .map(hit -> new RetrievalCandidate(hit, hit.score()))
-          .forEach(
-              candidate ->
-                  uniqueByChunk.merge(
-                      candidate.fusionKey(),
-                      candidate,
-                      (existing, replacement) ->
-                          replacement.rerankScore() > existing.rerankScore()
-                              ? replacement
-                              : existing));
-      result = List.copyOf(uniqueByChunk.values());
+      List<String> kbIds =
+          knowledgeBaseIds.stream()
+              .filter(java.util.Objects::nonNull)
+              .map(String::valueOf)
+              .toList();
+      if (!kbIds.isEmpty()) {
+        Map<String, Object> filter =
+            category == null
+                ? Map.of("knowledgeBaseId", kbIds)
+                : Map.of("knowledgeBaseId", kbIds, "category", category);
+        Map<String, RetrievalCandidate> uniqueByChunk = new LinkedHashMap<>();
+        space
+            .search(new VectorSearchRequest(queryVector, candidateLimit, minScore, filter))
+            .stream()
+            .filter(hit -> hit.text() != null && !hit.text().isBlank())
+            .map(hit -> new RetrievalCandidate(hit, hit.score()))
+            .forEach(
+                candidate ->
+                    uniqueByChunk.merge(
+                        candidate.fusionKey(),
+                        candidate,
+                        (existing, replacement) ->
+                            replacement.rerankScore() > existing.rerankScore()
+                                ? replacement
+                                : existing));
+        result = List.copyOf(uniqueByChunk.values());
+      }
     }
     return result;
   }

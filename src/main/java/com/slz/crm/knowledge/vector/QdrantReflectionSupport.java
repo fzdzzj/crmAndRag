@@ -144,7 +144,13 @@ final class QdrantReflectionSupport {
         keywords.add(String.valueOf(item));
       }
     }
-    return ConditionFactory.matchKeywords(key, keywords);
+    Object result;
+    if (keywords.isEmpty()) {
+      result = ConditionFactory.matchKeyword(key, "");
+    } else {
+      result = ConditionFactory.matchKeywords(key, keywords);
+    }
+    return result;
   }
 
   @SuppressWarnings("PMD.AvoidCatchingGenericException") // 反射getter多源，含lambda内catch，统一包装上抛
