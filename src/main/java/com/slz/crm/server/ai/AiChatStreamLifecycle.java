@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 /**
  * AI 助手 SSE 生命周期。
@@ -129,9 +130,11 @@ public class AiChatStreamLifecycle {
 
     Flux<ChatResponse> responseFlux =
         openResponseFlux(context, sessionId, effectiveModel, callOptions);
+    Duration firstTokenTimeout = resolveFirstTokenTimeout();
+    Duration idleTimeout = resolveIdleTimeout();
     reactor.core.Disposable subscription =
         responseFlux
-            .timeout(resolveLlmTimeout())
+            .timeout(Mono.delay(firstTokenTimeout), ignored -> Mono.delay(idleTimeout))
             .doOnNext(
                 response ->
                     chunkProcessor.handleChatChunk(
@@ -176,6 +179,18 @@ public class AiChatStreamLifecycle {
       result = Duration.ofSeconds(timeoutSeconds);
     }
     return result;
+  }
+
+  /** 解析流式首响应块（TTFT）超时：缺省 / 无效（{@code null} 或 {@code <=0}）回落 {@link #resolveLlmTimeout()}。 */
+  Duration resolveFirstTokenTimeout() {
+    Integer seconds = aiProperties.getFirstTokenTimeoutSeconds();
+    return seconds != null && seconds > 0 ? Duration.ofSeconds(seconds) : resolveLlmTimeout();
+  }
+
+  /** 解析流式 chunk 间空闲读超时：缺省 / 无效（{@code null} 或 {@code <=0}）回落 {@link #resolveLlmTimeout()}。 */
+  Duration resolveIdleTimeout() {
+    Integer seconds = aiProperties.getIdleTimeoutSeconds();
+    return seconds != null && seconds > 0 ? Duration.ofSeconds(seconds) : resolveLlmTimeout();
   }
 
   /**

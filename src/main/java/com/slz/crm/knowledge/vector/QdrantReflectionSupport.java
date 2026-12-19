@@ -3,6 +3,7 @@ package com.slz.crm.knowledge.vector;
 import com.slz.crm.platform.contract.VectorRecord;
 import io.qdrant.client.ConditionFactory;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -122,7 +123,9 @@ final class QdrantReflectionSupport {
 
   private static Object toCondition(String key, Object value) {
     Object result;
-    if (value instanceof String stringValue) {
+    if (value instanceof Collection<?> values) {
+      result = toMatchAnyCondition(key, values);
+    } else if (value instanceof String stringValue) {
       result = ConditionFactory.matchKeyword(key, stringValue);
     } else if (value instanceof Boolean boolValue) {
       result = ConditionFactory.match(key, boolValue ? 1L : 0L);
@@ -132,6 +135,16 @@ final class QdrantReflectionSupport {
       result = ConditionFactory.matchKeyword(key, String.valueOf(value));
     }
     return result;
+  }
+
+  private static Object toMatchAnyCondition(String key, Collection<?> values) {
+    List<String> keywords = new ArrayList<>(values.size());
+    for (Object item : values) {
+      if (item != null) {
+        keywords.add(String.valueOf(item));
+      }
+    }
+    return ConditionFactory.matchKeywords(key, keywords);
   }
 
   @SuppressWarnings("PMD.AvoidCatchingGenericException") // 反射getter多源，含lambda内catch，统一包装上抛

@@ -433,7 +433,7 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
     return result;
   }
 
-  /** 在指定向量空间按 KB 授权逐库过滤召回（文本空间与 image 空间共用同一过滤/去重口径）。 */
+  /** 在指定向量空间按 KB 授权批量过滤召回（单次 MatchAny 查询，避免多库 N+1；空授权直接返回空）。 */
   private List<RetrievalCandidate> recallIn(
       CrmVectorStore space,
       float[] queryVector,
@@ -441,12 +441,14 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
       String category,
       int candidateLimit,
       double minScore) {
-    Map<String, RetrievalCandidate> uniqueByChunk = new LinkedHashMap<>();
-    for (Long knowledgeBaseId : knowledgeBaseIds) {
+    List<RetrievalCandidate> result = List.of();
+    if (knowledgeBaseIds != null && !knowledgeBaseIds.isEmpty()) {
+      List<String> kbIds = knowledgeBaseIds.stream().map(String::valueOf).toList();
       Map<String, Object> filter =
           category == null
-              ? Map.of("knowledgeBaseId", String.valueOf(knowledgeBaseId))
-              : Map.of("knowledgeBaseId", String.valueOf(knowledgeBaseId), "category", category);
+              ? Map.of("knowledgeBaseId", kbIds)
+              : Map.of("knowledgeBaseId", kbIds, "category", category);
+      Map<String, RetrievalCandidate> uniqueByChunk = new LinkedHashMap<>();
       space.search(new VectorSearchRequest(queryVector, candidateLimit, minScore, filter)).stream()
           .filter(hit -> hit.text() != null && !hit.text().isBlank())
           .map(hit -> new RetrievalCandidate(hit, hit.score()))
@@ -459,8 +461,9 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
                           replacement.rerankScore() > existing.rerankScore()
                               ? replacement
                               : existing));
+      result = List.copyOf(uniqueByChunk.values());
     }
-    return List.copyOf(uniqueByChunk.values());
+    return result;
   }
 
   /** 类目归一：null/空白 = 不过滤，其余去首尾空白后参与两路过滤。 */

@@ -85,4 +85,36 @@ class AiChatStreamLifecycleTimeoutTest {
         .anySatisfy(message -> assertThat(message).contains("实际值=-5", "回落默认 60 秒"))
         .anySatisfy(message -> assertThat(message).contains("实际值=null", "回落默认 60 秒"));
   }
+
+  @Test
+  void firstTokenAndIdleTimeoutsUseOwnValuesOrFallBackToLlmTimeout() {
+    AiProperties properties = new AiProperties();
+    properties.setLlmTimeoutSeconds(45);
+    AiStreamRegistry registry = new AiStreamRegistry();
+    AiChatStreamLifecycle lifecycle =
+        new AiChatStreamLifecycle(
+            mock(ChatClient.Builder.class),
+            properties,
+            mock(AiMessageService.class),
+            registry,
+            mock(AiChatPromptService.class),
+            mock(AiChatSseEventWriter.class),
+            new AiChatStreamHeartbeat(properties, mock(ScheduledExecutorService.class)),
+            new AiChatMetrics(new SimpleMeterRegistry(), registry),
+            mock(AiAssistantMessageStore.class),
+            "qwen-plus");
+
+    assertThat(lifecycle.resolveFirstTokenTimeout()).isEqualTo(Duration.ofSeconds(45));
+    assertThat(lifecycle.resolveIdleTimeout()).isEqualTo(Duration.ofSeconds(45));
+
+    properties.setFirstTokenTimeoutSeconds(12);
+    properties.setIdleTimeoutSeconds(20);
+    assertThat(lifecycle.resolveFirstTokenTimeout()).isEqualTo(Duration.ofSeconds(12));
+    assertThat(lifecycle.resolveIdleTimeout()).isEqualTo(Duration.ofSeconds(20));
+
+    properties.setFirstTokenTimeoutSeconds(0);
+    properties.setIdleTimeoutSeconds(-1);
+    assertThat(lifecycle.resolveFirstTokenTimeout()).isEqualTo(Duration.ofSeconds(45));
+    assertThat(lifecycle.resolveIdleTimeout()).isEqualTo(Duration.ofSeconds(45));
+  }
 }

@@ -78,14 +78,23 @@ public class InMemoryVectorStore implements CrmVectorStore, CrmVectorStoreHealth
     return true;
   }
 
-  /** metadata 语义与 Qdrant 一致：等值匹配，Boolean 视为 1/0。 */
+  /** metadata 语义与 Qdrant 一致：单值等值匹配，集合值做 MatchAny 成员匹配，Boolean 视为 1/0。 */
   private boolean matchesFilter(Map<String, Object> metadata, Map<String, Object> filter) {
     boolean matches = true;
     for (Map.Entry<String, Object> entry : filter.entrySet()) {
       Object actual = metadata.get(entry.getKey());
       Object expected =
           entry.getValue() instanceof Boolean bool ? (bool ? 1L : 0L) : entry.getValue();
-      if (!Objects.equals(actual, expected)) {
+      if (expected instanceof java.util.Collection<?> allowed) {
+        String actualText = actual == null ? null : String.valueOf(actual);
+        boolean anyMatch =
+            allowed.stream()
+                .anyMatch(item -> item != null && Objects.equals(actualText, String.valueOf(item)));
+        if (!anyMatch) {
+          matches = false;
+          break;
+        }
+      } else if (!Objects.equals(actual, expected)) {
         matches = false;
         break;
       }

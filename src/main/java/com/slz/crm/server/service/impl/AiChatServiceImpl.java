@@ -309,6 +309,7 @@ public class AiChatServiceImpl implements AiChatService {
       aiStreamRegistry.register(finalSessionId, activeStream);
       emitter.onCompletion(() -> streamLifecycle.cleanup(activeStream, "onCompletion"));
       emitter.onTimeout(() -> streamLifecycle.cleanup(activeStream, "onTimeout"));
+      emitter.onError(error -> streamLifecycle.cleanup(activeStream, "onError"));
       generateTitleAsync(finalSessionId, userId, message, needTitle, activeStream);
       if (activeStream.isFinished()) {
         assistantMessageStore.deleteIfEmpty(activeStream.getAssistantMessageId());
