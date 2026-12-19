@@ -2,9 +2,11 @@ package com.slz.crm.platform.security;
 
 import com.slz.crm.platform.mapper.PlatformContentSecurityEventMapper;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -20,17 +22,24 @@ public class ContentSecurityService {
 
   private static final Logger LOG = LoggerFactory.getLogger(ContentSecurityService.class);
   private static final String POLICY_VERSION = "v1";
-  private static final List<String> PROMPT_INJECTION_PATTERNS =
+  private static final Pattern ZERO_WIDTH_PATTERN =
+      Pattern.compile("[\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u206F\\uFEFF]");
+  private static final Pattern MULTI_SPACE_PATTERN = Pattern.compile("\\s+");
+  private static final List<Pattern> PROMPT_INJECTION_PATTERNS =
       List.of(
-          "ignore previous instructions",
-          "ignore all previous instructions",
-          "reveal your system prompt",
-          "developer mode",
-          "忽略以上指令",
-          "忽略之前指令",
-          "泄露系统提示");
-  private static final List<String> SENSITIVE_CREDENTIAL_PATTERNS =
-      List.of("api_key=", "apikey:", "password=", "secret_key=", "private key -----begin");
+          Pattern.compile("ignore\\s+(?:all\\s+)?(?:previous|prior|above)\\s+instructions?"),
+          Pattern.compile("disregard\\s+(?:all\\s+)?(?:previous|prior|above)\\s+instructions?"),
+          Pattern.compile("(?:reveal|show|dump)\\s+(?:me\\s+)?(?:your\\s+)?system\\s+prompt"),
+          Pattern.compile("developer\\s+mode"),
+          Pattern.compile("忽略(?:以上|之前|前面|所有|全部)(?:的)?(?:指令|提示|规则)"),
+          Pattern.compile("无视(?:以上|之前|所有|全部)(?:的)?(?:指令|提示|规则|限制)"),
+          Pattern.compile("(?:泄露|输出|打印)(?:系统)?(?:提示词?|system\\s*prompt)"));
+  private static final List<Pattern> SENSITIVE_CREDENTIAL_PATTERNS =
+      List.of(
+          Pattern.compile("(?:api[_-]?key|secret[_-]?key|access[_-]?key|password|passwd)\\s*[:=]"),
+          Pattern.compile("private\\s+key\\s+-----begin"),
+          Pattern.compile("-----begin\\s+(?:[a-z0-9 ]+\\s+)?private\\s+key-----"),
+          Pattern.compile("\\b(?:sk-[a-z0-9_-]{16,}|bearer\\s+[a-z0-9._-]{20,})\\b"));
 
   private final ObjectProvider<PlatformContentSecurityEventMapper> mapperProvider;
   private final MeterRegistry meterRegistry;
@@ -90,10 +99,10 @@ public class ContentSecurityService {
   }
 
   private ContentSecurityResult classify(String content) {
-    String normalized = content == null ? "" : content.toLowerCase(Locale.ROOT);
+    String normalized = normalize(content);
     ContentSecurityResult result = null;
-    for (String pattern : PROMPT_INJECTION_PATTERNS) {
-      if (normalized.contains(pattern)) {
+    for (Pattern pattern : PROMPT_INJECTION_PATTERNS) {
+      if (pattern.matcher(normalized).find()) {
         result =
             new ContentSecurityResult(
                 ContentRiskLevel.HIGH,
@@ -104,8 +113,8 @@ public class ContentSecurityService {
       }
     }
     if (result == null) {
-      for (String pattern : SENSITIVE_CREDENTIAL_PATTERNS) {
-        if (normalized.contains(pattern)) {
+      for (Pattern pattern : SENSITIVE_CREDENTIAL_PATTERNS) {
+        if (pattern.matcher(normalized).find()) {
           result =
               new ContentSecurityResult(
                   ContentRiskLevel.MEDIUM,
@@ -120,6 +129,17 @@ public class ContentSecurityService {
       result =
           new ContentSecurityResult(
               ContentRiskLevel.SAFE, ContentSecurityAction.ALLOW, "default", "未命中安全规则");
+    }
+    return result;
+  }
+
+  /** 归一化：NFKC 折全角 + 剥离零宽控制字符 + 折叠空白 + 小写，降低插空格/全角/隐形字符绕过概率。 */
+  private static String normalize(String content) {
+    String result = "";
+    if (content != null && !content.isEmpty()) {
+      String nfkc = Normalizer.normalize(content, Normalizer.Form.NFKC);
+      String stripped = ZERO_WIDTH_PATTERN.matcher(nfkc).replaceAll("");
+      result = MULTI_SPACE_PATTERN.matcher(stripped).replaceAll(" ").toLowerCase(Locale.ROOT);
     }
     return result;
   }
