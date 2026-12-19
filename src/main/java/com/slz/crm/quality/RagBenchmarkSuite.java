@@ -36,8 +36,9 @@ public final class RagBenchmarkSuite {
    * 锚块字面承载分级标准文本），新锚点 {@code docs/rag-quality/baseline-v6.json}；v6.0 =
    * expand-rag-eval-blind-spots：新增多轮组 5 条（MT-01~05，history 组件承载上下文）+ TEMPORAL 时间限定组 4 条（TP-01~04，
    * 63 → 72：TEXT 21 / TABLE 13 / IMAGE 6 / LEXICAL 15 / EDGE 4 / MISMATCH 9 / TEMPORAL 4），并升 {@code
-   * CaseOutcome.refused} 的 D16 判分收紧——v6.0 真跑落锚 {@code baseline-v7.json} 属另卡授权（沿 v3.0「暂未授权真跑
-   * 落锚」先例，本次不产出新锚点）。任一版本跨版本 <b>不可直接比较</b>，只与同版报告对比（比较前先核对报告 suiteVersion）。
+   * CaseOutcome.refused} 的 D16 判分收紧——v6.0 真跑已于 2026-10-22 落锚 {@code
+   * docs/rag-quality/baseline-v7-anchor.md}（72 例 / 57 chunks）。任一版本跨版本
+   * <b>不可直接比较</b>，只与同版报告对比（比较前先核对报告 suiteVersion）。
    */
   public static final String SUITE_VERSION = "6.0";
 

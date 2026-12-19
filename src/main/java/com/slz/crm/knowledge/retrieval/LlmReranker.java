@@ -1,5 +1,8 @@
 package com.slz.crm.knowledge.retrieval;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.slz.crm.platform.contract.DynamicConfigService;
 import com.slz.crm.platform.contract.ModelCallOptions;
 import com.slz.crm.platform.contract.ModelCallResult;
@@ -12,8 +15,6 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.Message;
@@ -46,7 +47,7 @@ public class LlmReranker implements Reranker {
             你是 CRM 知识库检索重排器。根据查询与候选片段的相关性，把全部候选按相关性从高到低排序。
             只输出一个 JSON 数组，按排序后的候选编号（从 1 开始）给出，如 [3,1,2]。不要输出解释。
             """;
-  private static final Pattern NUMBER_PATTERN = Pattern.compile("\\d+");
+  private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
   private static final int DEFAULT_MAX_CANDIDATES = 20;
   private static final int DEFAULT_TIMEOUT_MS = 3000;
 
@@ -136,23 +137,62 @@ public class LlmReranker implements Reranker {
     }
   }
 
-  /** 解析 "[3,1,2]" 型输出为 0 基下标顺序：非法/越界编号忽略；解析不出任何编号 → null（回退）； 部分缺失的候选按原顺序补在尾部，保证候选全集不丢。 */
+  /**
+   * 解析 "[3,1,2]" 型 JSON 数组为 0 基下标顺序：严格经 Jackson 反序列化（容忍外层 Markdown 代码围栏），
+   * 拒绝夹杂解释文字/年份数字的自由文本；非法/越界编号忽略；部分缺失按原顺序补尾。
+   */
   private int[] parseOrder(String output, int size) {
     int[] result = null;
     if (output != null && !output.isBlank()) {
-      Set<Integer> indices = new LinkedHashSet<>();
-      Matcher matcher = NUMBER_PATTERN.matcher(output);
-      while (matcher.find() && indices.size() < size) {
-        int index = Integer.parseInt(matcher.group()) - 1;
+      try {
+        JsonNode root = OBJECT_MAPPER.readTree(stripCodeFence(output));
+        if (root != null && root.isArray()) {
+          result = buildFullOrder(extractValidIndices(root, size), size);
+        } else {
+          LOG.warn("LLM 重排输出不是 JSON 数组，回退默认重排链");
+        }
+      } catch (JsonProcessingException ignored) {
+        LOG.warn("LLM 重排输出非合法 JSON 数组，回退默认重排链");
+      }
+    }
+    return result;
+  }
+
+  private static Set<Integer> extractValidIndices(JsonNode arrayNode, int size) {
+    Set<Integer> indices = new LinkedHashSet<>();
+    for (JsonNode element : arrayNode) {
+      if (indices.size() >= size) {
+        break;
+      }
+      if (element != null && element.isIntegralNumber() && element.canConvertToInt()) {
+        int index = element.intValue() - 1;
         if (index >= 0 && index < size) {
           indices.add(index);
         }
       }
-      if (!indices.isEmpty()) {
-        for (int index = 0; index < size; index++) {
-          indices.add(index);
-        }
-        result = indices.stream().mapToInt(Integer::intValue).toArray();
+    }
+    return indices;
+  }
+
+  private static int[] buildFullOrder(Set<Integer> indices, int size) {
+    int[] result = null;
+    if (!indices.isEmpty()) {
+      for (int index = 0; index < size; index++) {
+        indices.add(index);
+      }
+      result = indices.stream().mapToInt(Integer::intValue).toArray();
+    }
+    return result;
+  }
+
+  private static String stripCodeFence(String raw) {
+    String trimmed = raw.strip();
+    String result = trimmed;
+    if (trimmed.startsWith("```")) {
+      int firstNewline = trimmed.indexOf('\n');
+      int lastFence = trimmed.lastIndexOf("```");
+      if (firstNewline >= 0 && lastFence > firstNewline) {
+        result = trimmed.substring(firstNewline + 1, lastFence).strip();
       }
     }
     return result;
