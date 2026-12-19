@@ -1,6 +1,5 @@
 package com.slz.crm.platform.token;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.slz.crm.platform.mapper.PlatformTokenUsageMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -112,32 +111,23 @@ public class TokenBudgetService {
   }
 
   private long usedTokens(TokenBudgetRequest request, LocalDateTime start, LocalDateTime end) {
-    LambdaQueryWrapper<PlatformTokenUsageEntity> query =
-        new LambdaQueryWrapper<PlatformTokenUsageEntity>()
-            .ge(PlatformTokenUsageEntity::getCreateTime, start)
-            .lt(PlatformTokenUsageEntity::getCreateTime, end);
+    String userIdRef = null;
+    String sessionId = null;
+    Long knowledgeBaseId = null;
     switch (request.scope()) {
-      case USER -> query.eq(PlatformTokenUsageEntity::getUserIdRef, request.scopeId());
-      case SESSION -> query.eq(PlatformTokenUsageEntity::getSessionId, request.scopeId());
-      case KNOWLEDGE_BASE ->
-          query.eq(
-              PlatformTokenUsageEntity::getKnowledgeBaseId,
-              parseKnowledgeBaseId(request.scopeId()));
+      case USER -> userIdRef = request.scopeId();
+      case SESSION -> sessionId = request.scopeId();
+      case KNOWLEDGE_BASE -> knowledgeBaseId = parseKnowledgeBaseId(request.scopeId());
       case GLOBAL -> {
         // 全局预算不加 scope 过滤。
       }
     }
-    if (request.usageType() != null) {
-      query.eq(PlatformTokenUsageEntity::getUsageType, request.usageType());
-    }
-    List<PlatformTokenUsageEntity> usages = tokenUsageMapper.selectList(query);
-    return usages.stream()
-        .mapToLong(
-            usage ->
-                usage.getTotalTokens() == null || usage.getTotalTokens() < 0
-                    ? 0
-                    : usage.getTotalTokens())
-        .sum();
+    List<String> usageTypeNames =
+        request.usageType() == null
+            ? null
+            : List.of(request.usageType().name(), request.usageType().wireName());
+    return tokenUsageMapper.sumTokensForBudget(
+        start, end, userIdRef, sessionId, knowledgeBaseId, usageTypeNames);
   }
 
   private Long parseKnowledgeBaseId(String scopeId) {

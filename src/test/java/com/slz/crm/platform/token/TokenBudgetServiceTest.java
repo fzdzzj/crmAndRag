@@ -2,6 +2,8 @@ package com.slz.crm.platform.token;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
 
 import com.slz.crm.platform.contract.TokenUsageType;
@@ -40,7 +42,14 @@ class TokenBudgetServiceTest {
     properties.setEnabled(true);
     TokenBudgetRequest request =
         new TokenBudgetRequest(TokenBudgetScope.USER, "user:1", TokenUsageType.CHAT, 20);
-    when(mapper.selectList(any())).thenReturn(List.of(usage(90L)));
+    when(mapper.sumTokensForBudget(
+            any(),
+            any(),
+            eq("user:1"),
+            isNull(),
+            isNull(),
+            eq(List.of(TokenUsageType.CHAT.name(), TokenUsageType.CHAT.wireName()))))
+        .thenReturn(90L);
 
     TokenBudgetDecision decision = service.check(request);
 
@@ -57,7 +66,14 @@ class TokenBudgetServiceTest {
     properties.setEnabled(true);
     TokenBudgetRequest request =
         new TokenBudgetRequest(TokenBudgetScope.USER, "user:1", TokenUsageType.CHAT, 20);
-    when(mapper.selectList(any())).thenReturn(List.of(usage(50L)));
+    when(mapper.sumTokensForBudget(
+            any(),
+            any(),
+            eq("user:1"),
+            isNull(),
+            isNull(),
+            eq(List.of(TokenUsageType.CHAT.name(), TokenUsageType.CHAT.wireName()))))
+        .thenReturn(50L);
 
     TokenBudgetDecision decision = service.check(request);
 
@@ -74,11 +90,5 @@ class TokenBudgetServiceTest {
     TokenBudgetDecision decision = service.check(request);
 
     assertThat(decision.allowed()).isTrue();
-  }
-
-  private PlatformTokenUsageEntity usage(long totalTokens) {
-    PlatformTokenUsageEntity entity = new PlatformTokenUsageEntity();
-    entity.setTotalTokens(totalTokens);
-    return entity;
   }
 }

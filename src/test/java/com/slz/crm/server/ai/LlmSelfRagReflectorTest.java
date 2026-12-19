@@ -175,4 +175,32 @@ class LlmSelfRagReflectorTest {
     verify(tokenUsageRecorder).record(captor.capture());
     assertThat(captor.getValue().success()).isFalse();
   }
+
+  @Test
+  @DisplayName("case 5 脏输出与围栏：code fence 合法 JSON 正常解析，非合法 JSON 文本回退规则链")
+  void codeFenceParsesAndMalformedJsonFallsBack() {
+    List<SourceReference> sources = List.of(src("知识库检索包含向量召回与重排机制"), src(""));
+    String answer = "知识库检索包含向量召回与重排机制[1]，空块引用[2]。";
+
+    when(modelProvider.chat(any(Prompt.class), any(ModelCallOptions.class)))
+        .thenReturn(
+            ModelCallResult.ofText(
+                "```json\n{\"supported\":[1],\"unsupported\":[2]}\n```",
+                "qwen-max",
+                20L,
+                10L,
+                30L));
+    SelfRagResult fenced = reflector.reflect(answer, sources);
+    assertThat(fenced.citations()).containsExactly(1);
+    assertThat(fenced.answer()).contains(SelfRagReflector.UNSUPPORTED_CLAIM_NOTE);
+
+    when(modelProvider.chat(any(Prompt.class), any(ModelCallOptions.class)))
+        .thenReturn(
+            ModelCallResult.ofText(
+                "判断结果：{\"supported\": [1, 2], \"note\": \"ok\"", "qwen-max", 20L, 10L, 30L));
+    SelfRagResult malformed = reflector.reflect(answer, sources);
+    // 非法截断 JSON 回退规则链：1 保留，2 因空块被剥除
+    assertThat(malformed.citations()).containsExactly(1);
+    assertThat(malformed.answer()).contains(SelfRagReflector.UNSUPPORTED_CLAIM_NOTE);
+  }
 }

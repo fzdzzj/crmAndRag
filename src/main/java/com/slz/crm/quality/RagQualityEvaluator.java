@@ -219,17 +219,17 @@ public final class RagQualityEvaluator {
     } else {
       List<String> retrieved = outcome.retrievedChunkIds();
       int gold = 0;
-      int valid = 0;
+      int total = 0;
       for (Integer citation : citations) {
+        total++; // 越界或 null 引用计入分母且判未命中，避免幻觉引用虚高 citationPrecision
         if (citation == null || citation < 1 || citation > retrieved.size()) {
-          continue; // 越界引用编号忽略（不计入分母）
+          continue;
         }
-        valid++;
         if (expected.contains(retrieved.get(citation - 1))) {
           gold++;
         }
       }
-      result = valid == 0 ? 0d : (double) gold / valid;
+      result = total == 0 ? 0d : (double) gold / total;
     }
     return result;
   }

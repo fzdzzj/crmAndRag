@@ -95,6 +95,25 @@ class LlmRerankerTest {
     assertEquals(fallback.rerank("查询", candidates), reranker.rerank("查询", candidates));
   }
 
+  /** 脏输出：带解释文字和年份数字的自由文本必须拒绝并回退默认链；Markdown 代码围栏包裹的合法 JSON 数组仍可解析。 */
+  @Test
+  void proseWithNumbersShouldFallBackWhileCodeFenceJsonShouldParse() {
+    LlmReranker reranker = reranker(3000);
+    List<RetrievalCandidate> candidates =
+        List.of(candidate("c1"), candidate("c2"), candidate("c3"));
+
+    when(modelProvider.chat(any(Prompt.class), any(ModelCallOptions.class)))
+        .thenReturn(ModelCallResult.ofText("2025年我觉得第2条和第1条不错", "qwen-max", 100L, 10L, 110L));
+    assertEquals(fallback.rerank("查询", candidates), reranker.rerank("查询", candidates));
+
+    when(modelProvider.chat(any(Prompt.class), any(ModelCallOptions.class)))
+        .thenReturn(ModelCallResult.ofText("```json\n[3,2,1]\n```", "qwen-max", 100L, 10L, 110L));
+    List<RetrievalCandidate> fenced = reranker.rerank("查询", candidates);
+    assertEquals("c3", fenced.get(0).hit().chunkId());
+    assertEquals("c2", fenced.get(1).hit().chunkId());
+    assertEquals("c1", fenced.get(2).hit().chunkId());
+  }
+
   /** 回退路径3——超时：等待超过 timeout-ms 即回退默认链（模拟 Provider 挂起）。 */
   @Test
   void timeoutShouldFallBackToDefaultChain() {

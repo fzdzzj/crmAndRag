@@ -64,6 +64,36 @@ class RagQualityEvaluatorTest {
   }
 
   @Test
+  void outOfRangeAndNullCitationsLowerCitationPrecision() {
+    List<RagBenchmarkCase> suite =
+        List.of(
+            new RagBenchmarkCase("O1", Category.TEXT, "q1", Set.of("c1"), List.of("p1"), true),
+            new RagBenchmarkCase("O2", Category.TEXT, "q2", Set.of("c1"), List.of("p2"), true));
+    Report report =
+        RagQualityEvaluator.evaluate(
+            suite,
+            c ->
+                switch (c.id()) {
+                  case "O1" ->
+                      new CaseOutcome(List.of("c1", "c2"), List.of(1, 99), 1.0, 80, 300, 100, true);
+                  default ->
+                      new CaseOutcome(
+                          List.of("c1", "c2"),
+                          java.util.Arrays.asList(99, null),
+                          1.0,
+                          80,
+                          300,
+                          100,
+                          true);
+                },
+            2);
+    // [1, 99] 中 1 命中、99 越界计入分母 → 1/2 = 0.5
+    assertEquals(0.5, report.cases().get(0).citationPrecision(), EPS);
+    // [99, null] 全部无效 → 0.0
+    assertEquals(0.0, report.cases().get(1).citationPrecision(), EPS);
+  }
+
+  @Test
   void aggregatesMetricsAcrossSuite() {
     var m = evaluateCanned().metrics();
     assertEquals(3, m.caseCount());

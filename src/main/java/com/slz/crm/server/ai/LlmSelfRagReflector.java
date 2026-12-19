@@ -1,5 +1,8 @@
 package com.slz.crm.server.ai;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.slz.crm.platform.contract.DynamicConfigService;
 import com.slz.crm.platform.contract.ModelCallOptions;
 import com.slz.crm.platform.contract.ModelCallResult;
@@ -56,8 +59,8 @@ public class LlmSelfRagReflector implements SelfRagReflector {
       3. 严禁输出 Markdown 标记或任何解释性文字。
       """;
 
+  private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
   private static final Pattern CITATION_PATTERN = Pattern.compile("\\[(\\d{1,3})]");
-  private static final Pattern NUMBER_PATTERN = Pattern.compile("\\d+");
   private static final int DEFAULT_TIMEOUT_MS = 3000;
   private static final int DEFAULT_MAX_CLAIMS = 20;
 
@@ -225,26 +228,47 @@ public class LlmSelfRagReflector implements SelfRagReflector {
   }
 
   /**
-   * 解析输出中的 supported 列表。
+   * 严格通过 Jackson 解析输出中的 supported 数组（容忍外层 Markdown 代码围栏）。
    *
-   * @return supported 编号集合；解析失败或输出为空返回 null 触发回退
+   * @return supported 编号集合；解析失败、非 JSON 对象或输出为空返回 null 触发回退
    */
   private Set<Integer> parseSupported(String output) {
     Set<Integer> result = null;
     if (output != null && !output.isBlank()) {
-      int supportedIdx = output.indexOf("\"supported\"");
-      if (supportedIdx >= 0) {
-        int arrayStart = output.indexOf('[', supportedIdx);
-        int arrayEnd = arrayStart >= 0 ? output.indexOf(']', arrayStart) : -1;
-        if (arrayStart >= 0 && arrayEnd > arrayStart) {
-          String arrayContent = output.substring(arrayStart + 1, arrayEnd);
-          Set<Integer> supported = new LinkedHashSet<>();
-          Matcher matcher = NUMBER_PATTERN.matcher(arrayContent);
-          while (matcher.find()) {
-            supported.add(Integer.parseInt(matcher.group()));
+      String cleaned = stripCodeFence(output);
+      try {
+        JsonNode root = OBJECT_MAPPER.readTree(cleaned);
+        if (root != null && root.isObject()) {
+          JsonNode supportedNode = root.get("supported");
+          if (supportedNode != null && supportedNode.isArray()) {
+            Set<Integer> supported = new LinkedHashSet<>();
+            for (JsonNode element : supportedNode) {
+              if (element != null && element.isIntegralNumber() && element.canConvertToInt()) {
+                supported.add(element.intValue());
+              }
+            }
+            result = supported;
+          } else {
+            LOG.warn("LLM 自评 JSON 缺少 supported 数组，回退规则反思链");
           }
-          result = supported;
+        } else {
+          LOG.warn("LLM 自评输出不是 JSON 对象，回退规则反思链");
         }
+      } catch (JsonProcessingException ignored) {
+        LOG.warn("LLM 自评输出非合法 JSON 对象，回退规则反思链");
+      }
+    }
+    return result;
+  }
+
+  private static String stripCodeFence(String raw) {
+    String trimmed = raw.strip();
+    String result = trimmed;
+    if (trimmed.startsWith("```")) {
+      int firstNewline = trimmed.indexOf('\n');
+      int lastFence = trimmed.lastIndexOf("```");
+      if (firstNewline >= 0 && lastFence > firstNewline) {
+        result = trimmed.substring(firstNewline + 1, lastFence).strip();
       }
     }
     return result;

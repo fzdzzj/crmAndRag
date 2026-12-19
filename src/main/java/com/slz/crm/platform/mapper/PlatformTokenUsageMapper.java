@@ -142,4 +142,38 @@ public interface PlatformTokenUsageMapper extends BaseMapper<PlatformTokenUsageE
       @Param("start") LocalDateTime start,
       @Param("end") LocalDateTime end,
       @Param("usageTypeNames") List<String> usageTypeNames);
+
+  /**
+   * 预算校验专用区间 token 聚合（下推 SQL 求和，避免全量拉明细到 JVM 内存）。
+   *
+   * @param start 起始时间（含）
+   * @param end 结束时间（不含）
+   * @param userIdRef 按用户过滤（null = 不过滤）
+   * @param sessionId 按会话过滤（null = 不过滤）
+   * @param knowledgeBaseId 按知识库过滤（null = 不过滤）
+   * @param usageTypeNames usage_type 过滤值（null = 不过滤）；兼容枚举名与小写 wire 名
+   * @return 区间内正数 total_tokens 之和（无记录或全为空/非正时返回 0）
+   */
+  @Select(
+      "<script>"
+          + "SELECT COALESCE(SUM(CASE WHEN total_tokens &gt; 0 THEN total_tokens ELSE 0 END), 0)"
+          + " FROM platform_token_usage"
+          + " WHERE create_time &gt;= #{start} AND create_time &lt; #{end}"
+          + "<if test='userIdRef != null'> AND user_id_ref = #{userIdRef}</if>"
+          + "<if test='sessionId != null'> AND session_id = #{sessionId}</if>"
+          + "<if test='knowledgeBaseId != null'> AND knowledge_base_id = #{knowledgeBaseId}</if>"
+          + "<if test='usageTypeNames != null'>"
+          + " AND usage_type IN"
+          + "<foreach collection='usageTypeNames' item='typeName' open='(' separator=',' close=')'>"
+          + "#{typeName}"
+          + "</foreach>"
+          + "</if>"
+          + "</script>")
+  long sumTokensForBudget(
+      @Param("start") LocalDateTime start,
+      @Param("end") LocalDateTime end,
+      @Param("userIdRef") String userIdRef,
+      @Param("sessionId") String sessionId,
+      @Param("knowledgeBaseId") Long knowledgeBaseId,
+      @Param("usageTypeNames") List<String> usageTypeNames);
 }
