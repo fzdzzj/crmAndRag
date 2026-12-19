@@ -24,6 +24,12 @@ public class AiProperties {
   /** LLM 调用超时（秒） */
   private Integer llmTimeoutSeconds = 60;
 
+  /** LLM 流式首响应块（TTFT）超时（秒）；null 或 <=0 时回落 llmTimeoutSeconds。 */
+  private Integer firstTokenTimeoutSeconds;
+
+  /** LLM 流式 chunk 间空闲超时（秒）；null 或 <=0 时回落 llmTimeoutSeconds。 */
+  private Integer idleTimeoutSeconds;
+
   /** 零输出连接型错误的同模型重试基础退避；第 n 次重试延迟 base * 2^n。 */
   private Long connectionRetryBaseDelayMillis = 500L;
 
