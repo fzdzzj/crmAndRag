@@ -183,9 +183,13 @@ public class SalesLeadServiceImpl extends ServiceImpl<SalesLeadMapper, SalesLead
     }
     Long operatorId = BaseUnit.getCurrentId();
     SalesLeadEntity lead = requireLead(salesLeadMapper.selectByIdForUpdate(dto.getLeadId()));
-    if (isConverted(lead.getStatus())) {
-      return existingConversion(lead);
-    }
+    return isConverted(lead.getStatus())
+        ? existingConversion(lead)
+        : createConversion(dto, lead, operatorId);
+  }
+
+  private LeadConvertVO createConversion(
+      LeadConvertDTO dto, SalesLeadEntity lead, Long operatorId) {
     if (Integer.valueOf(STATUS_INVALID).equals(lead.getStatus())) {
       throw new BaseException(ErrorCode.PARAM_FORMAT_ERROR, "已关闭无效线索不可转化");
     }
@@ -307,30 +311,24 @@ public class SalesLeadServiceImpl extends ServiceImpl<SalesLeadMapper, SalesLead
 
   /** 组合查询条件。 */
   private void applyFilters(LambdaQueryWrapper<SalesLeadEntity> wrapper, SalesLeadQueryDTO query) {
-    if (StringUtils.hasText(query.getName())) {
-      wrapper.like(SalesLeadEntity::getName, query.getName());
-    }
-    if (StringUtils.hasText(query.getCompanyName())) {
-      wrapper.like(SalesLeadEntity::getCompanyName, query.getCompanyName());
-    }
-    if (StringUtils.hasText(query.getPhone())) {
-      wrapper.like(SalesLeadEntity::getPhone, query.getPhone());
-    }
-    if (StringUtils.hasText(query.getSource())) {
-      wrapper.eq(SalesLeadEntity::getSource, query.getSource());
-    }
-    if (query.getStatus() != null) {
-      wrapper.eq(SalesLeadEntity::getStatus, query.getStatus());
-    }
-    if (query.getOwnerId() != null) {
-      wrapper.eq(SalesLeadEntity::getOwnerId, query.getOwnerId());
-    }
-    if (query.getMinCreateTime() != null) {
-      wrapper.ge(SalesLeadEntity::getCreateTime, query.getMinCreateTime());
-    }
-    if (query.getMaxCreateTime() != null) {
-      wrapper.le(SalesLeadEntity::getCreateTime, query.getMaxCreateTime());
-    }
+    wrapper
+        .like(StringUtils.hasText(query.getName()), SalesLeadEntity::getName, query.getName())
+        .like(
+            StringUtils.hasText(query.getCompanyName()),
+            SalesLeadEntity::getCompanyName,
+            query.getCompanyName())
+        .like(StringUtils.hasText(query.getPhone()), SalesLeadEntity::getPhone, query.getPhone())
+        .eq(StringUtils.hasText(query.getSource()), SalesLeadEntity::getSource, query.getSource())
+        .eq(query.getStatus() != null, SalesLeadEntity::getStatus, query.getStatus())
+        .eq(query.getOwnerId() != null, SalesLeadEntity::getOwnerId, query.getOwnerId())
+        .ge(
+            query.getMinCreateTime() != null,
+            SalesLeadEntity::getCreateTime,
+            query.getMinCreateTime())
+        .le(
+            query.getMaxCreateTime() != null,
+            SalesLeadEntity::getCreateTime,
+            query.getMaxCreateTime());
   }
 
   /** 查询线索并按需抛出不存在异常（ID_NOT_EXISTS 参数化取值 "线索不存在"）。 */

@@ -9,6 +9,8 @@
 > **基线 HEAD**：master @ `5479f1f`
 > **复现**：`mvn -B -ntp -Dtest=RequestHotpathBaselineTest test`（stdout 搜 `HOTPATH` 行；surefire 报告 `TEST-com.slz.crm.quality.RequestHotpathBaselineTest.xml` 的 system-out 有同样内容）
 
+> **当前召回复核口径**：自 `4e1c8923` 起，单文本召回路径用一次 MatchAny 查询覆盖四个授权库，测试逐请求核对查询次数和全部四个库 ID。下文表格与耗时记录对应批量改造前的基线 HEAD。
+
 ---
 
 ## 1. 负载与测量方法

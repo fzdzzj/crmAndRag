@@ -224,14 +224,8 @@ class KnowledgeBaseMemberVisibilityBoundaryIT {
 
     store.reset();
     UserContextHolder.callWith(subject(), () -> retrieval.retrieve(query("XR-900", List.of())));
-    List<String> allScopeFilters = store.knowledgeBaseFilters();
-    assertTrue(
-        allScopeFilters.containsAll(List.of("1", "4", "2")),
-        "活库仍必须进入向量路 search，实测 filters=" + allScopeFilters);
-    assertFalse(
-        allScopeFilters.contains("3"), "软删库 KB3 不得进入向量路 search filter，实测=" + allScopeFilters);
-    assertFalse(
-        allScopeFilters.contains("900000000"), "孤儿库不得进入向量路 search filter，实测=" + allScopeFilters);
+    assertEquals(
+        List.of(List.of("1", "4", "2")), store.knowledgeBaseFilters(), "一次向量查询只包含有权读取的存活库");
 
     store.reset();
     KnowledgeRetrievalPort.RetrievalResult singleScope =
@@ -476,8 +470,8 @@ class KnowledgeBaseMemberVisibilityBoundaryIT {
       // 本 IT 不需删除向量
     }
 
-    List<String> knowledgeBaseFilters() {
-      return filters.stream().map(filter -> String.valueOf(filter.get("knowledgeBaseId"))).toList();
+    List<Object> knowledgeBaseFilters() {
+      return filters.stream().map(filter -> filter.get("knowledgeBaseId")).toList();
     }
 
     void reset() {

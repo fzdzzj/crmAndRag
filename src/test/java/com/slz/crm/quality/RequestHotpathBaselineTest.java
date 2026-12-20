@@ -43,6 +43,7 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -321,7 +322,7 @@ class RequestHotpathBaselineTest {
     assertDelta(counters, before, EMBED_CALLS, 1L, pass + "：每请求嵌入 1 次（单路不拆分）");
     assertDelta(counters, before, EMBED_TEXTS, 1L, pass + "：嵌入文本 1 条");
     assertDelta(counters, before, CHAT_CALLS, 1L, pass + "：查询改写 LLM 桩 1 次（即时返回，不计桶）");
-    assertDelta(counters, before, SEARCH_CALLS, KB_IDS.size(), pass + "：向量检索 = 授权库数");
+    assertDelta(counters, before, SEARCH_CALLS, 1L, pass + "：一次向量查询覆盖所有授权库");
     assertDelta(counters, before, FULLTEXT_CALLS, 1L, pass + "：稀疏检索 1 次");
     assertDelta(counters, before, SELECT_BATCH_CALLS, 1L, pass + "：子块快照批查 1 次（五命中收敛）");
     assertDelta(counters, before, SELECT_BY_ID_CALLS, 0L, pass + "：检索不再逐命中 selectById");
@@ -333,7 +334,7 @@ class RequestHotpathBaselineTest {
         counters.searchedKbIds.subList(
             counters.searchedKbIds.size() - KB_IDS.size(), counters.searchedKbIds.size());
     List<String> expected = KB_IDS.stream().map(String::valueOf).toList();
-    assertEquals(expected, kbFilterIds, pass + "：逐库过滤保留授权库 id");
+    assertEquals(expected, kbFilterIds, pass + "：批量过滤保留全部授权库 id");
   }
 
   /** 每文档调用形状断言：摄取嵌入次数 = 子块数，且只有一次 upsert。 */
@@ -541,8 +542,12 @@ class RequestHotpathBaselineTest {
     @Override
     public List<com.slz.crm.platform.contract.VectorSearchHit> search(VectorSearchRequest request) {
       counters.searchCalls.incrementAndGet();
-      Object kbId = request.filter().get("knowledgeBaseId");
-      counters.searchedKbIds.add(String.valueOf(kbId));
+      Object kbFilter = request.filter().get("knowledgeBaseId");
+      if (kbFilter instanceof Collection<?> kbIds) {
+        kbIds.stream().map(String::valueOf).forEach(counters.searchedKbIds::add);
+      } else {
+        counters.searchedKbIds.add(String.valueOf(kbFilter));
+      }
       long start = System.nanoTime();
       try {
         sleepQuietly(searchDelayMs);
