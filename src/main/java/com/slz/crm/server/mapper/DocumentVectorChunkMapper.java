@@ -115,4 +115,10 @@ public interface DocumentVectorChunkMapper extends BaseMapper<DocumentVectorChun
       @Param("kbIds") List<String> kbIds,
       @Param("category") String category,
       @Param("limit") int limit);
+
+  /** 查询所有未软删切片的去重 document_id（只读，供 DB↔Qdrant 孤儿/缺失对账使用）。 */
+  @Select(
+      "SELECT DISTINCT document_id FROM document_vector_chunk"
+          + " WHERE is_deleted = 0 AND document_id IS NOT NULL AND document_id <> ''")
+  List<String> selectDistinctActiveDocumentIds();
 }

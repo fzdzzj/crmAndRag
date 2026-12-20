@@ -12,12 +12,24 @@ import com.slz.crm.platform.resilience.DependencyUnavailableException;
 import io.micrometer.core.instrument.Metrics;
 import io.qdrant.client.QdrantClient;
 import io.qdrant.client.QdrantGrpcClient;
+import io.qdrant.client.grpc.Collections.Distance;
+import io.qdrant.client.grpc.Collections.VectorParams;
+import io.qdrant.client.grpc.JsonWithInt.Value;
+import io.qdrant.client.grpc.Points.Filter;
+import io.qdrant.client.grpc.Points.PointId;
+import io.qdrant.client.grpc.Points.PointStruct;
+import io.qdrant.client.grpc.Points.ScoredPoint;
+import io.qdrant.client.grpc.Points.ScrollResponse;
+import io.qdrant.client.grpc.Points.SearchPoints;
+import io.qdrant.client.grpc.Points.WithPayloadSelector;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,18 +44,8 @@ public class QdrantVectorStore implements CrmVectorStore, CrmVectorStoreHealth {
   /** wire-dependency-circuit-breaker 任务 4：三操作共用的依赖名（熔断状态与指标按此隔离）。 */
   private static final String DEPENDENCY = "vector-qdrant";
 
-  private static final Class<?> SEARCH_POINTS_CLASS =
-      classFor("io.qdrant.client.grpc.Points$SearchPoints");
-  private static final Class<?> WITH_PAYLOAD_CLASS =
-      classFor("io.qdrant.client.grpc.Points$WithPayloadSelector");
-  private static final Class<?> VECTOR_PARAMS_CLASS =
-      classFor("io.qdrant.client.grpc.Collections$VectorParams");
-  private static final Class<?> DISTANCE_CLASS =
-      classFor("io.qdrant.client.grpc.Collections$Distance");
-  private static final Class<?> FILTER_CLASS = classFor("io.qdrant.client.grpc.Points$Filter");
-  private static final Class<?> SCORED_POINT_CLASS =
-      classFor("io.qdrant.client.grpc.Points$ScoredPoint");
-  private static final Class<?> VALUE_CLASS = classFor("io.qdrant.client.grpc.JsonWithInt$Value");
+  private static final int SCROLL_PAGE_SIZE = 256;
+  private static final int MAX_SCROLL_PAGES = 1000;
 
   private final QdrantProperties properties;
   private final QdrantClient client;
@@ -121,11 +123,9 @@ public class QdrantVectorStore implements CrmVectorStore, CrmVectorStoreHealth {
       ensureCollection();
       executeWithRetry(
           () -> {
-            List<Object> points = records.stream().map(QdrantVectorStore::toPoint).toList();
-            ((java.util.concurrent.Future<?>)
-                    QdrantClient.class
-                        .getMethod("upsertAsync", String.class, List.class)
-                        .invoke(client, properties.getCollection(), points))
+            List<PointStruct> points = records.stream().map(QdrantVectorStore::toPoint).toList();
+            client
+                .upsertAsync(properties.getCollection(), points)
                 .get(properties.getTimeoutMs(), TimeUnit.MILLISECONDS);
             return null;
           },
@@ -163,60 +163,32 @@ public class QdrantVectorStore implements CrmVectorStore, CrmVectorStoreHealth {
       ensureCollection();
       return executeWithRetry(
           () -> {
-            Object builder = SEARCH_POINTS_CLASS.getMethod("newBuilder").invoke(null);
-            Class<?> searchBuilderClass = builder.getClass();
-            searchBuilderClass
-                .getMethod("setCollectionName", String.class)
-                .invoke(builder, properties.getCollection());
-            searchBuilderClass
-                .getMethod("addAllVector", Iterable.class)
-                .invoke(builder, QdrantReflectionSupport.toFloatList(request.queryVector()));
-            searchBuilderClass
-                .getMethod("setLimit", long.class)
-                .invoke(builder, (long) request.topK());
-            Object payloadBuilder = WITH_PAYLOAD_CLASS.getMethod("newBuilder").invoke(null);
-            Class<?> payloadBuilderClass = payloadBuilder.getClass();
-            payloadBuilderClass.getMethod("setEnable", boolean.class).invoke(payloadBuilder, true);
-            Object payloadSelector = payloadBuilderClass.getMethod("build").invoke(payloadBuilder);
-            searchBuilderClass
-                .getMethod("setWithPayload", WITH_PAYLOAD_CLASS)
-                .invoke(builder, payloadSelector);
-            searchBuilderClass
-                .getMethod("setScoreThreshold", float.class)
-                .invoke(builder, request.minScore() == null ? 0f : request.minScore().floatValue());
-            Object filter = toFilter(request.filter());
-            searchBuilderClass.getMethod("setFilter", FILTER_CLASS).invoke(builder, filter);
-            Object searchRequest = searchBuilderClass.getMethod("build").invoke(builder);
-            Object searchFuture =
-                QdrantClient.class
-                    .getMethod("searchAsync", SEARCH_POINTS_CLASS)
-                    .invoke(client, searchRequest);
-            List<?> points =
-                (List<?>)
-                    ((java.util.concurrent.Future<?>) searchFuture)
-                        .get(properties.getTimeoutMs(), TimeUnit.MILLISECONDS);
+            SearchPoints searchRequest =
+                SearchPoints.newBuilder()
+                    .setCollectionName(properties.getCollection())
+                    .addAllVector(QdrantReflectionSupport.toFloatList(request.queryVector()))
+                    .setLimit(request.topK())
+                    .setWithPayload(WithPayloadSelector.newBuilder().setEnable(true).build())
+                    .setScoreThreshold(
+                        request.minScore() == null ? 0f : request.minScore().floatValue())
+                    .setFilter(toFilter(request.filter()))
+                    .build();
+            List<ScoredPoint> points =
+                client
+                    .searchAsync(searchRequest)
+                    .get(properties.getTimeoutMs(), TimeUnit.MILLISECONDS);
             List<VectorSearchHit> hits = new ArrayList<>(points.size());
-            for (Object point : points) {
-              @SuppressWarnings("unchecked")
-              Map<?, ?> payload =
-                  (Map<?, ?>) SCORED_POINT_CLASS.getMethod("getPayloadMap").invoke(point);
-              Map<String, Object> metadata = QdrantReflectionSupport.toMetadata(payload);
-              String text =
-                  (String)
-                      VALUE_CLASS
-                          .getMethod("getStringValue")
-                          .invoke(
-                              SCORED_POINT_CLASS
-                                  .getMethod("getPayloadOrDefault", String.class, VALUE_CLASS)
-                                  .invoke(point, "text", QdrantReflectionSupport.valueOf("")));
+            Value emptyText = QdrantReflectionSupport.valueOf("");
+            for (ScoredPoint point : points) {
+              Map<String, Object> metadata =
+                  QdrantReflectionSupport.toMetadata(point.getPayloadMap());
+              String text = point.getPayloadOrDefault("text", emptyText).getStringValue();
               hits.add(
                   new VectorSearchHit(
                       metadata.getOrDefault("chunkId", "").toString(),
                       metadata.getOrDefault("documentId", "").toString(),
-                      // client 1.13.0 的 getScore() 是原始 float，反射装箱为 Float；
-                      // 必须数值转换成 double（VectorSearchHit 契约），(Double) 强转会抛 ClassCastException
-                      ((Number) SCORED_POINT_CLASS.getMethod("getScore").invoke(point))
-                          .doubleValue(),
+                      // ScoredPoint.getScore() 为原始 float，显式拓宽为 double（VectorSearchHit 契约）
+                      point.getScore(),
                       text,
                       metadata));
             }
@@ -252,11 +224,9 @@ public class QdrantVectorStore implements CrmVectorStore, CrmVectorStoreHealth {
       ensureCollection();
       executeWithRetry(
           () -> {
-            Object filter = QdrantReflectionSupport.documentFilter(documentId);
-            ((java.util.concurrent.Future<?>)
-                    QdrantClient.class
-                        .getMethod("deleteAsync", String.class, FILTER_CLASS)
-                        .invoke(client, properties.getCollection(), filter))
+            Filter filter = documentFilter(documentId);
+            client
+                .deleteAsync(properties.getCollection(), filter)
                 .get(properties.getTimeoutMs(), TimeUnit.MILLISECONDS);
             return null;
           },
@@ -266,6 +236,58 @@ public class QdrantVectorStore implements CrmVectorStore, CrmVectorStoreHealth {
       throw new IllegalStateException("Qdrant delete 被中断", exception);
     } catch (Exception exception) {
       throw new IllegalStateException("Qdrant delete 失败", exception);
+    }
+  }
+
+  /**
+   * 只读分页扫描集合中的全部 documentId（供 {@code ReconciliationSource} 对账使用，不修改任何数据）。
+   *
+   * <p>显式关闭向量返回（withVectors=false）并按页上限保护，避免大集合 OOM 或死循环。
+   */
+  @SuppressWarnings("PMD.AvoidCatchingGenericException") // 外呼与分页多源异常统一包装上抛，由对账任务记FAILED
+  public Set<String> listAllDocumentIds() {
+    Set<String> documentIds = new LinkedHashSet<>();
+    try {
+      Boolean exists =
+          client
+              .collectionExistsAsync(properties.getCollection())
+              .get(properties.getTimeoutMs(), TimeUnit.MILLISECONDS);
+      if (Boolean.TRUE.equals(exists)) {
+        scrollDocumentIds(documentIds);
+      }
+      return documentIds;
+    } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Qdrant scroll 被中断", exception);
+    } catch (Exception exception) {
+      throw new IllegalStateException("Qdrant scroll 失败", exception);
+    }
+  }
+
+  private void scrollDocumentIds(Set<String> documentIds) throws Exception {
+    PointId offset = null;
+    Value emptyValue = QdrantReflectionSupport.valueOf("");
+    boolean truncated = false;
+    for (int page = 0; page < MAX_SCROLL_PAGES; page++) {
+      ScrollResponse response =
+          client
+              .scrollAsync(
+                  QdrantReflectionSupport.buildScrollRequest(
+                      properties.getCollection(), SCROLL_PAGE_SIZE, offset))
+              .get(properties.getTimeoutMs(), TimeUnit.MILLISECONDS);
+      QdrantReflectionSupport.collectDocumentIds(response.getResultList(), emptyValue, documentIds);
+      if (!response.hasNextPageOffset()) {
+        break;
+      }
+      truncated = page == MAX_SCROLL_PAGES - 1;
+      offset = response.getNextPageOffset();
+    }
+    if (truncated) {
+      LOG.warn(
+          "Qdrant scroll 达到页上限 {}（每页 {}），对账结果可能不完整，collection={}",
+          MAX_SCROLL_PAGES,
+          SCROLL_PAGE_SIZE,
+          properties.getCollection());
     }
   }
 
@@ -310,25 +332,13 @@ public class QdrantVectorStore implements CrmVectorStore, CrmVectorStoreHealth {
                         .collectionExistsAsync(properties.getCollection())
                         .get(properties.getTimeoutMs(), TimeUnit.MILLISECONDS);
                 if (!Boolean.TRUE.equals(exists)) {
-                  // protobuf 消息类只暴露 getter 与静态 newBuilder，setter/build 全在 Builder 上，
-                  // 反射查找必须落在 builder 实例的运行时类（与 toPoint 同法）
-                  Object paramsBuilder = VECTOR_PARAMS_CLASS.getMethod("newBuilder").invoke(null);
-                  Class<?> paramsBuilderClass = paramsBuilder.getClass();
-                  paramsBuilderClass
-                      .getMethod("setSize", long.class)
-                      .invoke(paramsBuilder, (long) properties.getDimensions());
-                  paramsBuilderClass
-                      .getMethod("setDistance", DISTANCE_CLASS)
-                      .invoke(
-                          paramsBuilder,
-                          Enum.valueOf(
-                              (Class<? extends Enum>) DISTANCE_CLASS.asSubclass(Enum.class),
-                              "Cosine"));
-                  Object params = paramsBuilderClass.getMethod("build").invoke(paramsBuilder);
-                  ((java.util.concurrent.Future<?>)
-                          QdrantClient.class
-                              .getMethod("createCollectionAsync", String.class, VECTOR_PARAMS_CLASS)
-                              .invoke(client, properties.getCollection(), params))
+                  VectorParams params =
+                      VectorParams.newBuilder()
+                          .setSize(properties.getDimensions())
+                          .setDistance(Distance.Cosine)
+                          .build();
+                  client
+                      .createCollectionAsync(properties.getCollection(), params)
                       .get(properties.getTimeoutMs(), TimeUnit.MILLISECONDS);
                 }
                 collectionChecked = true;
@@ -340,34 +350,22 @@ public class QdrantVectorStore implements CrmVectorStore, CrmVectorStoreHealth {
     }
   }
 
-  // ==== 反射装配委托（保留同签名入口，QdrantVectorStoreReflectionTest 经反射锁定） ====
+  // ==== 强类型装配委托（保留同签名私有入口，兼容既有契约测试） ====
 
-  @SuppressWarnings("PMD.AvoidCatchingGenericException") // 反射+工厂外呼多源，统一包装上抛
-  private static Object toPoint(VectorRecord record) {
+  private static PointStruct toPoint(VectorRecord record) {
     return QdrantReflectionSupport.toPoint(record);
   }
 
-  @SuppressWarnings("PMD.AvoidCatchingGenericException") // 反射+toCondition多源，统一包装上抛
-  private static Object toFilter(Map<String, Object> filter) {
+  private static Filter toFilter(Map<String, Object> filter) {
     return QdrantReflectionSupport.toFilter(filter);
   }
 
-  @SuppressWarnings("PMD.AvoidCatchingGenericException") // 反射+ConditionFactory外呼多源，统一包装上抛
-  private static Object documentFilter(String documentId) {
+  private static Filter documentFilter(String documentId) {
     return QdrantReflectionSupport.documentFilter(documentId);
   }
 
-  @SuppressWarnings("PMD.AvoidCatchingGenericException") // 反射getter多源，统一包装上抛
   private static Map<String, Object> toMetadata(Map<?, ?> payload) {
     return QdrantReflectionSupport.toMetadata(payload);
-  }
-
-  private static Class<?> classFor(String className) {
-    try {
-      return Class.forName(className);
-    } catch (ClassNotFoundException exception) {
-      throw new IllegalStateException("Qdrant gRPC 类缺失: " + className, exception);
-    }
   }
 
   /**
