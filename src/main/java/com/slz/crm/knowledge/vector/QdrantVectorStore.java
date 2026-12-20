@@ -283,11 +283,13 @@ public class QdrantVectorStore implements CrmVectorStore, CrmVectorStoreHealth {
       offset = response.getNextPageOffset();
     }
     if (truncated) {
-      LOG.warn(
-          "Qdrant scroll 达到页上限 {}（每页 {}），对账结果可能不完整，collection={}",
-          MAX_SCROLL_PAGES,
-          SCROLL_PAGE_SIZE,
-          properties.getCollection());
+      throw new IllegalStateException(
+          "Qdrant scroll 达到页上限 "
+              + MAX_SCROLL_PAGES
+              + "（每页 "
+              + SCROLL_PAGE_SIZE
+              + "），中止对账以避免不完整快照误报 MISSING，collection="
+              + properties.getCollection());
     }
   }
 

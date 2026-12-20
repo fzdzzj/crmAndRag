@@ -91,4 +91,18 @@ class TokenBudgetServiceTest {
 
     assertThat(decision.allowed()).isTrue();
   }
+
+  @Test
+  void shouldRejectNullScopeIdForUserAndSession() {
+    properties.setEnabled(true);
+    TokenBudgetRequest userReq =
+        new TokenBudgetRequest(TokenBudgetScope.USER, null, TokenUsageType.CHAT, 10);
+    TokenBudgetRequest sessionReq =
+        new TokenBudgetRequest(TokenBudgetScope.SESSION, " ", TokenUsageType.CHAT, 10);
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.check(userReq))
+        .isInstanceOf(IllegalArgumentException.class);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.check(sessionReq))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
 }

@@ -115,8 +115,18 @@ public class TokenBudgetService {
     String sessionId = null;
     Long knowledgeBaseId = null;
     switch (request.scope()) {
-      case USER -> userIdRef = request.scopeId();
-      case SESSION -> sessionId = request.scopeId();
+      case USER -> {
+        if (request.scopeId() == null || request.scopeId().isBlank()) {
+          throw new IllegalArgumentException("用户预算 scopeId 不能为空");
+        }
+        userIdRef = request.scopeId();
+      }
+      case SESSION -> {
+        if (request.scopeId() == null || request.scopeId().isBlank()) {
+          throw new IllegalArgumentException("会话预算 scopeId 不能为空");
+        }
+        sessionId = request.scopeId();
+      }
       case KNOWLEDGE_BASE -> knowledgeBaseId = parseKnowledgeBaseId(request.scopeId());
       case GLOBAL -> {
         // 全局预算不加 scope 过滤。

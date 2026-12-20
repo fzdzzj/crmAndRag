@@ -130,8 +130,18 @@ public class AiChatStreamLifecycle {
 
     Flux<ChatResponse> responseFlux =
         openResponseFlux(context, sessionId, effectiveModel, callOptions);
-    Duration firstTokenTimeout = resolveFirstTokenTimeout();
-    Duration idleTimeout = resolveIdleTimeout();
+    Integer firstSeconds = aiProperties.getFirstTokenTimeoutSeconds();
+    Integer idleSeconds = aiProperties.getIdleTimeoutSeconds();
+    Duration fallbackTimeout =
+        (firstSeconds != null && firstSeconds > 0 && idleSeconds != null && idleSeconds > 0)
+            ? null
+            : resolveLlmTimeout();
+    Duration firstTokenTimeout =
+        firstSeconds != null && firstSeconds > 0
+            ? Duration.ofSeconds(firstSeconds)
+            : fallbackTimeout;
+    Duration idleTimeout =
+        idleSeconds != null && idleSeconds > 0 ? Duration.ofSeconds(idleSeconds) : fallbackTimeout;
     reactor.core.Disposable subscription =
         responseFlux
             .timeout(Mono.delay(firstTokenTimeout), ignored -> Mono.delay(idleTimeout))
