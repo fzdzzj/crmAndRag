@@ -9,18 +9,22 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.slz.crm.common.enumeration.ErrorCode;
+import com.slz.crm.common.enumeration.PermissionOperates;
 import com.slz.crm.common.exiception.BaseException;
 import com.slz.crm.common.untils.BaseUnit;
+import com.slz.crm.knowledge.ingestion.CustomerIngestionService;
 import com.slz.crm.pojo.ao.RoleAO;
 import com.slz.crm.pojo.dto.LeadConvertDTO;
 import com.slz.crm.pojo.dto.SalesLeadDTO;
 import com.slz.crm.pojo.dto.SalesLeadQueryDTO;
 import com.slz.crm.pojo.entity.CustomerCompanyEntity;
 import com.slz.crm.pojo.entity.CustomerContactEntity;
+import com.slz.crm.pojo.entity.PermissionsEntity;
 import com.slz.crm.pojo.entity.SalesLeadEntity;
 import com.slz.crm.pojo.entity.SalesOpportunityEntity;
 import com.slz.crm.pojo.vo.LeadConvertVO;
@@ -32,22 +36,27 @@ import com.slz.crm.server.mapper.SalesOpportunityMapper;
 import com.slz.crm.server.mapper.UserMapper;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.concurrent.Executor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 销售线索业务服务单测（add-lead-management-and-conversion-funnel 任务 5.1）。
  *
  * <p>覆盖线索录入、状态流转（跟进修改/无效关闭）、分页查询，以及核心「一键转化」——单事务内创建客户公司、 首要联系人及可选销售机会并回填已转化状态。通过 {@code
- * BaseUnit.setCurrentRole} 驱动当前用户，mock mapper 隔离数据库；语义向量 hook 依赖未装配时整体跳过（不阻断业务流）。
+ * BaseUnit.setCurrentRole} 驱动当前用户，mock mapper 与语义向量执行器隔离数据库和外部服务。
  */
 @DisplayName("销售线索业务服务")
 @ExtendWith(MockitoExtension.class)
@@ -58,6 +67,8 @@ class SalesLeadServiceTest {
   @Mock private CustomerContactMapper customerContactMapper;
   @Mock private SalesOpportunityMapper salesOpportunityMapper;
   @Mock private UserMapper userMapper;
+  @Mock private CustomerIngestionService customerIngestionService;
+  @Mock private Executor embeddingTaskExecutor;
 
   @InjectMocks private SalesLeadServiceImpl service;
 
@@ -68,6 +79,7 @@ class SalesLeadServiceTest {
     RoleAO current = new RoleAO();
     current.setId(OPERATOR_ID);
     current.setRoleId(5L); // 普通业务员
+    current.setPermissions(List.of(permission(PermissionOperates.CUSTOMER_ADD_COMPANY)));
     BaseUnit.setCurrentRole(current);
     // MyBatis-Plus ServiceImpl 的继承 baseMapper 不会被 @InjectMocks 注入，需显式回填，
     // 否则 getById/save/updateById/page 等继承方法经 getBaseMapper() 取到 null（同 PendingActionServiceImplTest
@@ -78,6 +90,20 @@ class SalesLeadServiceTest {
   @AfterEach
   void tearDown() {
     BaseUnit.removeCurrentId();
+  }
+
+  private static PermissionsEntity permission(PermissionOperates operation) {
+    PermissionsEntity permission = new PermissionsEntity();
+    permission.setId(operation.getId());
+    return permission;
+  }
+
+  private static void grantLeadViewPermission() {
+    BaseUnit.getCurrentRole()
+        .setPermissions(
+            List.of(
+                permission(PermissionOperates.CUSTOMER_ADD_COMPANY),
+                permission(PermissionOperates.CUSTOMER_VIEW_COMPANY)));
   }
 
   private SalesLeadEntity lead(Long id, Integer status, Long ownerId) {
@@ -136,9 +162,23 @@ class SalesLeadServiceTest {
   }
 
   @Test
+  @DisplayName("录入：已转化状态只由转化操作生成")
+  void add_rejectsManualConvertedStatus() {
+    SalesLeadDTO dto = new SalesLeadDTO();
+    dto.setName("联系人");
+    dto.setCompanyName("示例公司");
+    dto.setStatus(2);
+
+    BaseException ex = assertThrows(BaseException.class, () -> service.add(dto));
+
+    assertEquals(ErrorCode.PARAM_FORMAT_ERROR.getCode(), ex.getCode());
+    verify(salesLeadMapper, never()).insert(any());
+  }
+
+  @Test
   @DisplayName("跟进修改：待跟进线索可更改为跟进中并保持未删")
   void update_followUp_setsStatusOne() {
-    when(salesLeadMapper.selectById(100L)).thenReturn(lead(100L, 0, OPERATOR_ID));
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(lead(100L, 0, OPERATOR_ID));
     when(salesLeadMapper.updateById(any(SalesLeadEntity.class)))
         .thenAnswer(
             inv -> {
@@ -162,7 +202,7 @@ class SalesLeadServiceTest {
   @Test
   @DisplayName("跟进修改：已转化线索不可修改")
   void update_convertedLead_throws() {
-    when(salesLeadMapper.selectById(100L)).thenReturn(lead(100L, 2, OPERATOR_ID));
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(lead(100L, 2, OPERATOR_ID));
     SalesLeadDTO dto = new SalesLeadDTO();
     dto.setId(100L);
     dto.setName("改名");
@@ -171,9 +211,23 @@ class SalesLeadServiceTest {
   }
 
   @Test
+  @DisplayName("跟进修改：不能绕过关联记录写入直接设置已转化")
+  void update_rejectsManualConvertedStatus() {
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(lead(100L, 1, OPERATOR_ID));
+    SalesLeadDTO dto = new SalesLeadDTO();
+    dto.setId(100L);
+    dto.setStatus(2);
+
+    BaseException ex = assertThrows(BaseException.class, () -> service.update(dto));
+
+    assertEquals(ErrorCode.PARAM_FORMAT_ERROR.getCode(), ex.getCode());
+    verify(salesLeadMapper, never()).updateById(any());
+  }
+
+  @Test
   @DisplayName("无效关闭：待跟进线索置为3已关闭无效")
   void closeInvalid_setsStatusThree() {
-    when(salesLeadMapper.selectById(100L)).thenReturn(lead(100L, 1, OPERATOR_ID));
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(lead(100L, 1, OPERATOR_ID));
     when(salesLeadMapper.updateById(any(SalesLeadEntity.class))).thenReturn(1);
 
     boolean ok = service.closeInvalid(100L);
@@ -187,7 +241,7 @@ class SalesLeadServiceTest {
   @Test
   @DisplayName("无效关闭：已转化线索不可关闭为无效")
   void closeInvalid_convertedLead_throws() {
-    when(salesLeadMapper.selectById(100L)).thenReturn(lead(100L, 2, OPERATOR_ID));
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(lead(100L, 2, OPERATOR_ID));
     BaseException ex = assertThrows(BaseException.class, () -> service.closeInvalid(100L));
     assertEquals(ErrorCode.PARAM_FORMAT_ERROR.getCode(), ex.getCode());
   }
@@ -195,7 +249,7 @@ class SalesLeadServiceTest {
   @Test
   @DisplayName("逻辑删除：待跟进线索置逻辑删除位1")
   void deleteById_happyPath_setsDeletedOne() {
-    when(salesLeadMapper.selectById(100L)).thenReturn(lead(100L, 0, OPERATOR_ID));
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(lead(100L, 0, OPERATOR_ID));
     when(salesLeadMapper.updateById(any(SalesLeadEntity.class))).thenReturn(1);
 
     boolean ok = service.deleteById(100L);
@@ -229,7 +283,7 @@ class SalesLeadServiceTest {
   @DisplayName("一键转化：创建客户公司+首要联系人+销售机会，线索回填已转化并关联ID")
   void convert_happyPath_withOpportunity() {
     SalesLeadEntity lead = lead(100L, 1, OPERATOR_ID);
-    when(salesLeadMapper.selectById(100L)).thenReturn(lead);
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(lead);
     when(customerCompanyMapper.insert(any(CustomerCompanyEntity.class)))
         .thenAnswer(
             inv -> {
@@ -259,7 +313,19 @@ class SalesLeadServiceTest {
     dto.setOpportunityName("年度服务采购");
     dto.setEstimatedAmount(BigDecimal.valueOf(88000.00));
 
-    LeadConvertVO vo = service.convert(dto);
+    LeadConvertVO vo;
+    TransactionSynchronizationManager.initSynchronization();
+    try {
+      vo = service.convert(dto);
+      verifyNoInteractions(embeddingTaskExecutor);
+      List<TransactionSynchronization> callbacks =
+          TransactionSynchronizationManager.getSynchronizations();
+      assertEquals(1, callbacks.size());
+      callbacks.getFirst().afterCommit();
+      verify(embeddingTaskExecutor).execute(any(Runnable.class));
+    } finally {
+      TransactionSynchronizationManager.clearSynchronization();
+    }
 
     assertEquals(501L, vo.getCompanyId());
     assertEquals(502L, vo.getContactId());
@@ -301,7 +367,7 @@ class SalesLeadServiceTest {
   @Test
   @DisplayName("一键转化：不建商机时 opportunityId 为空且不调用商机插入")
   void convert_withoutOpportunity_skipInsert() {
-    when(salesLeadMapper.selectById(100L)).thenReturn(lead(100L, 0, OPERATOR_ID));
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(lead(100L, 0, OPERATOR_ID));
     when(customerCompanyMapper.insert(any(CustomerCompanyEntity.class)))
         .thenAnswer(
             inv -> {
@@ -331,9 +397,60 @@ class SalesLeadServiceTest {
   }
 
   @Test
-  @DisplayName("一键转化：已转化线索抛重复转化异常")
-  void convert_alreadyConverted_throws() {
-    when(salesLeadMapper.selectById(100L)).thenReturn(lead(100L, 2, OPERATOR_ID));
+  @DisplayName("一键转化：有查看权限的普通用户重试返回持久化结果并忽略新选项")
+  void convert_alreadyConverted_returnsStoredIdsWithoutWrites() {
+    grantLeadViewPermission();
+    SalesLeadEntity converted = lead(100L, 2, OPERATOR_ID);
+    converted.setConvertedCompanyId(501L);
+    converted.setConvertedContactId(502L);
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(converted);
+
+    LeadConvertDTO dto = new LeadConvertDTO();
+    dto.setLeadId(100L);
+    dto.setCreateOpportunity(true);
+    LeadConvertVO result = service.convert(dto);
+
+    assertEquals(501L, result.getCompanyId());
+    assertEquals(502L, result.getContactId());
+    assertNull(result.getOpportunityId());
+    verify(salesLeadMapper, never()).updateById(any());
+    verifyNoInteractions(
+        customerCompanyMapper,
+        customerContactMapper,
+        salesOpportunityMapper,
+        embeddingTaskExecutor);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("一键转化：只有新增权限的另一用户不能读到历史结果或关联完整性")
+  void convert_alreadyConvertedWithoutViewPermission_throws(boolean completeLinks) {
+    BaseUnit.getCurrentRole().setId(OPERATOR_ID + 1);
+    SalesLeadEntity converted = lead(100L, 2, OPERATOR_ID);
+    if (completeLinks) {
+      converted.setConvertedCompanyId(501L);
+      converted.setConvertedContactId(502L);
+    }
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(converted);
+    LeadConvertDTO dto = new LeadConvertDTO();
+    dto.setLeadId(100L);
+
+    BaseException ex = assertThrows(BaseException.class, () -> service.convert(dto));
+
+    assertEquals(ErrorCode.PERMISSION_DENIED.getCode(), ex.getCode());
+    verify(salesLeadMapper, never()).updateById(any());
+    verifyNoInteractions(
+        customerCompanyMapper,
+        customerContactMapper,
+        salesOpportunityMapper,
+        embeddingTaskExecutor);
+  }
+
+  @Test
+  @DisplayName("一键转化：历史已转化状态缺失关联数据时报告异常")
+  void convert_alreadyConvertedWithoutLinks_throws() {
+    grantLeadViewPermission();
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(lead(100L, 2, OPERATOR_ID));
     LeadConvertDTO dto = new LeadConvertDTO();
     dto.setLeadId(100L);
     BaseException ex = assertThrows(BaseException.class, () -> service.convert(dto));
@@ -342,9 +459,31 @@ class SalesLeadServiceTest {
   }
 
   @Test
+  @DisplayName("一键转化：活动状态残留旧转化记录时中止，防止重复建档")
+  void convert_activeLeadWithPriorConversion_throwsBeforeWrites() {
+    SalesLeadEntity lead = lead(100L, 1, OPERATOR_ID);
+    lead.setConvertedCompanyId(501L);
+    lead.setConvertedContactId(502L);
+    lead.setConvertedOpportunityId(503L);
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(lead);
+    LeadConvertDTO dto = new LeadConvertDTO();
+    dto.setLeadId(100L);
+
+    BaseException ex = assertThrows(BaseException.class, () -> service.convert(dto));
+
+    assertEquals(ErrorCode.PARAM_FORMAT_ERROR.getCode(), ex.getCode());
+    verify(salesLeadMapper, never()).updateById(any());
+    verifyNoInteractions(
+        customerCompanyMapper,
+        customerContactMapper,
+        salesOpportunityMapper,
+        embeddingTaskExecutor);
+  }
+
+  @Test
   @DisplayName("一键转化：已关闭无效线索不可转化")
   void convert_invalidLead_throws() {
-    when(salesLeadMapper.selectById(100L)).thenReturn(lead(100L, 3, OPERATOR_ID));
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(lead(100L, 3, OPERATOR_ID));
     LeadConvertDTO dto = new LeadConvertDTO();
     dto.setLeadId(100L);
     BaseException ex = assertThrows(BaseException.class, () -> service.convert(dto));
@@ -355,7 +494,7 @@ class SalesLeadServiceTest {
   @Test
   @DisplayName("一键转化：找不到线索抛不存在异常")
   void convert_leadNotFound_throws() {
-    when(salesLeadMapper.selectById(anyLong())).thenReturn(null);
+    when(salesLeadMapper.selectByIdForUpdate(anyLong())).thenReturn(null);
     LeadConvertDTO dto = new LeadConvertDTO();
     dto.setLeadId(999L);
     BaseException ex = assertThrows(BaseException.class, () -> service.convert(dto));
@@ -364,9 +503,50 @@ class SalesLeadServiceTest {
   }
 
   @Test
+  @DisplayName("一键转化：写入但未生成主键时中止")
+  void convert_missingGeneratedId_stopsBeforeCreatingDependents() {
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(lead(100L, 0, OPERATOR_ID));
+    when(customerCompanyMapper.insert(any(CustomerCompanyEntity.class))).thenReturn(1);
+    LeadConvertDTO dto = new LeadConvertDTO();
+    dto.setLeadId(100L);
+
+    BaseException ex = assertThrows(BaseException.class, () -> service.convert(dto));
+
+    assertEquals(ErrorCode.UPDATE_FAILED.getCode(), ex.getCode());
+    verify(salesLeadMapper, never()).updateById(any());
+    verifyNoInteractions(customerContactMapper, salesOpportunityMapper, embeddingTaskExecutor);
+  }
+
+  @Test
+  @DisplayName("一键转化：回填失败时抛业务异常并停止向量同步")
+  void convert_markConvertedFails_throwsBeforeEnqueueing() {
+    when(salesLeadMapper.selectByIdForUpdate(100L)).thenReturn(lead(100L, 0, OPERATOR_ID));
+    when(customerCompanyMapper.insert(any(CustomerCompanyEntity.class)))
+        .thenAnswer(
+            invocation -> {
+              invocation.<CustomerCompanyEntity>getArgument(0).setId(501L);
+              return 1;
+            });
+    when(customerContactMapper.insert(any(CustomerContactEntity.class)))
+        .thenAnswer(
+            invocation -> {
+              invocation.<CustomerContactEntity>getArgument(0).setId(502L);
+              return 1;
+            });
+    when(salesLeadMapper.updateById(any(SalesLeadEntity.class))).thenReturn(0);
+    LeadConvertDTO dto = new LeadConvertDTO();
+    dto.setLeadId(100L);
+
+    BaseException ex = assertThrows(BaseException.class, () -> service.convert(dto));
+
+    assertEquals(ErrorCode.UPDATE_FAILED.getCode(), ex.getCode());
+    verifyNoInteractions(embeddingTaskExecutor);
+  }
+
+  @Test
   @DisplayName("逻辑删除：删除不存在的线索抛不存在异常")
   void deleteById_notFound_throws() {
-    when(salesLeadMapper.selectById(anyLong())).thenReturn(null);
+    when(salesLeadMapper.selectByIdForUpdate(anyLong())).thenReturn(null);
     BaseException ex = assertThrows(BaseException.class, () -> service.deleteById(999L));
     assertEquals(ErrorCode.ID_NOT_EXISTS.getCode(), ex.getCode());
   }
@@ -374,7 +554,7 @@ class SalesLeadServiceTest {
   @Test
   @DisplayName("跟进修改：找不到线索抛不存在异常且不写库")
   void update_notFound_throwsAndNoWrite() {
-    when(salesLeadMapper.selectById(anyLong())).thenReturn(null);
+    when(salesLeadMapper.selectByIdForUpdate(anyLong())).thenReturn(null);
     SalesLeadDTO dto = new SalesLeadDTO();
     dto.setId(999L);
     dto.setName("改名");

@@ -254,3 +254,7 @@
 - [ ] 页面：`/finance` 发票/回款表 | 同一按钮按 `type` 在发票与回款两契约端点间三元切换（如 `:endpoint="type === 'invoice' ? 'POST /invoice/info' : 'POST /payment/record'"`），有对应权限的账号才渲染
 - [ ] 门禁：`mvn test -Dtest=EndpointPermissionCatalogGenTest`（默认逐字校验生成物，`-Dpermission.endpoints.update=true` 重写）与 `mvn test -Dtest=PermissionSiteAuditTest`（`:allow=` 白名单外清零）默认随 surefire 全量跑；`src/utils/__tests__/endpointPermission.test.ts` 覆盖解析器已登记 / 未登记（fail-closed + console.warn 一次）/ OPEN（null 放行）/ 空值四类
 
+## fix-crm-sales-flow-consistency（线索转化状态）
+
+- [ ] 销售线索页 | 编辑未转化线索时，状态可选择「待跟进」「跟进中」「已关闭无效」。列表筛选仍提供「已转化」。
+- [ ] 销售线索页 | 从转化入口完成操作后，线索显示「已转化」并关联客户和联系人。有线索查看权限的账号重试时返回首笔转化的关联 ID；仅有新增权限的账号无法读取历史回执。

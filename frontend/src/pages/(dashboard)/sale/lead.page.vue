@@ -180,7 +180,7 @@
           <Input v-model:value="editForm.email" />
         </Form.Item>
         <Form.Item label="线索状态">
-          <Select v-model:value="editForm.status" :options="statusOptions" />
+          <Select v-model:value="editForm.status" :options="editableStatusOptions" />
         </Form.Item>
         <Form.Item label="线索来源">
           <Select v-model:value="editForm.source" allow-clear :options="sourceOptions" />
@@ -295,6 +295,8 @@ const statusOptions = [
   { value: 2, label: '已转化' },
   { value: 3, label: '已关闭无效' },
 ];
+
+const editableStatusOptions = statusOptions.filter((option) => option.value !== 2);
 
 const sourceOptions = [
   { value: '展会', label: '展会' },

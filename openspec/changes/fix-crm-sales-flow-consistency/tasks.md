@@ -1,0 +1,13 @@
+# 任务清单 · 修复销售线索转化与商机审批一致性
+
+<!-- id: fix-crm-sales-flow-consistency -->
+<!-- verify: bash scripts/merge-gate.sh -->
+
+- [x] 1. 串行化线索状态写入，保留首笔转化结果，验证回滚和重试。
+      补勾依据：在代码取样树 0bb2e1848bc90370a02e7112b16abd0f44d93355 上执行 mvn -o -B -ntp '-Dtest=SalesLeadServiceTest,SalesLeadConversionH2Test' test 所含用例均见本卡 68 项定向实跑日志，SHA-256 487d9054c87f0729b1ab9d17ce1245026b1e691ef8eb56e2511920a3eb918856。
+- [x] 2. 审批使用已保存的申请和商机阶段，验证冲突拒绝及事务后向量刷新。
+      补勾依据：复跑 mvn -o -B -ntp '-Dtest=SalesStageApprovalServiceTest,SalesOpportunitySemanticHookSupportTest,SemanticHookSupportTest' test 可独立验证。同一代码取样树 0bb2e1848bc90370a02e7112b16abd0f44d93355，定向实跑日志 SHA-256 487d9054c87f0729b1ab9d17ce1245026b1e691ef8eb56e2511920a3eb918856。
+- [x] 3. 对齐线索编辑页的状态选项，补录前端检查点。
+      补勾依据：pnpm -C frontend precommit:check 已通过。用 git diff cbe634a4 0bb2e1848bc90370a02e7112b16abd0f44d93355 -- frontend 可查页面和检查点。
+- [ ] 4. 验证定向回归、静态门禁与接近生产的并发行为，记录执行范围和结果。
+- [ ] 5. 完成 A 档复核与合并授权环节。

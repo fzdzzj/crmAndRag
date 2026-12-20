@@ -13,6 +13,15 @@ public interface SalesOpportunityMapper extends BaseMapper<SalesOpportunityEntit
   @Select("SELECT * FROM sales_opportunity WHERE id = #{id} FOR UPDATE")
   SalesOpportunityEntity selectByIdForUpdate(@Param("id") Long id);
 
+  /** 仅在商机仍处于申请时的阶段时推进，避免覆盖其他编辑或更新已删除的商机。 */
+  @Update(
+      "UPDATE sales_opportunity SET stage = #{targetStage}"
+          + " WHERE id = #{id} AND stage = #{currentStage} AND is_deleted = 0")
+  int advanceStage(
+      @Param("id") Long id,
+      @Param("currentStage") Integer currentStage,
+      @Param("targetStage") Integer targetStage);
+
   /**
    * 逻辑删除销售机会（仅限阶段5的销售机会）
    *
