@@ -63,7 +63,7 @@ class AiChatResumeSupportBudgetGateTest {
         ArgumentCaptor.forClass(TokenBudgetRequest.class);
     verify(tokenBudgetService).check(requestCaptor.capture());
     assertThat(requestCaptor.getValue().scope().name()).isEqualTo("USER");
-    assertThat(requestCaptor.getValue().scopeId()).isEqualTo("7");
+    assertThat(requestCaptor.getValue().scopeId()).isEqualTo("user:7");
     assertThat(requestCaptor.getValue().usageType().wireName()).isEqualTo("chat");
     assertThat(requestCaptor.getValue().estimatedTokens()).isZero();
     verifyNoInteractions(eventWriter, emitter);

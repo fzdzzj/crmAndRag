@@ -1,5 +1,6 @@
 package com.slz.crm.integration.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -7,11 +8,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.slz.crm.integration.AbstractMySqlIT;
 import com.slz.crm.integration.RoleTokenSupport;
 import com.slz.crm.integration.TestRole;
+import com.slz.crm.platform.contract.TokenUsageType;
+import com.slz.crm.platform.mapper.PlatformTokenUsageMapper;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,6 +55,7 @@ class AiTokenUsageControllerIT extends AbstractMySqlIT {
   @Autowired private MockMvc mockMvc;
 
   @Autowired private JdbcTemplate jdbcTemplate;
+  @Autowired private PlatformTokenUsageMapper tokenUsageMapper;
 
   /** 无 Flyway 时平台计量表不存在：幂等建表，供本类用例插入明细。 */
   @BeforeAll
@@ -274,6 +279,23 @@ class AiTokenUsageControllerIT extends AbstractMySqlIT {
         "13900000" + userId,
         "token-usage-" + userId + "@slz.com",
         roleId);
+  }
+
+  @Test
+  void budgetSumUsesExactLedgerUserReferenceAndChatType() {
+    insertUsage("user:901", "CHAT", 90, 10, true, WINDOW_START);
+    insertUsage("user:902", "CHAT", 500, 0, true, WINDOW_START);
+    insertUsage("user:901", "EMBEDDING", 500, 0, true, WINDOW_START);
+    insertUsage("user:901", "CHAT", 500, 0, true, WINDOW_END);
+    List<String> types = List.of(TokenUsageType.CHAT.name(), TokenUsageType.CHAT.wireName());
+
+    assertThat(
+            tokenUsageMapper.sumTokensForBudget(
+                WINDOW_START, WINDOW_END, "user:901", null, null, types))
+        .isEqualTo(100);
+    assertThat(
+            tokenUsageMapper.sumTokensForBudget(WINDOW_START, WINDOW_END, "901", null, null, types))
+        .isZero();
   }
 
   /** 两个真实用户（901 张三 / 902 李四），供用户名还原与已删除用户对照。 */

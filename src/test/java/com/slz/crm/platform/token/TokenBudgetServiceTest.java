@@ -82,6 +82,69 @@ class TokenBudgetServiceTest {
   }
 
   @Test
+  void shouldAllowEstimateThatExactlyFitsDailyBalance() {
+    properties.setEnabled(true);
+    when(mapper.sumTokensForBudget(any(), any(), eq("user:1"), isNull(), isNull(), any()))
+        .thenReturn(70L, 300L);
+
+    TokenBudgetDecision decision =
+        service.check(
+            new TokenBudgetRequest(TokenBudgetScope.USER, "user:1", TokenUsageType.CHAT, 30));
+
+    assertThat(decision.allowed()).isTrue();
+    assertThat(decision.limit()).isEqualTo(100);
+    assertThat(decision.used()).isEqualTo(70);
+    assertThat(decision.remaining()).isZero();
+  }
+
+  @Test
+  void shouldReportBalanceFromMonthlyPeriodWhenItIsTighter() {
+    properties.setEnabled(true);
+    when(mapper.sumTokensForBudget(any(), any(), eq("user:1"), isNull(), isNull(), any()))
+        .thenReturn(10L, 970L);
+
+    TokenBudgetDecision decision =
+        service.check(
+            new TokenBudgetRequest(TokenBudgetScope.USER, "user:1", TokenUsageType.CHAT, 20));
+
+    assertThat(decision.allowed()).isTrue();
+    assertThat(decision.limit()).isEqualTo(1000);
+    assertThat(decision.used()).isEqualTo(970);
+    assertThat(decision.remaining()).isEqualTo(10);
+  }
+
+  @Test
+  void shouldRejectEstimateOneTokenAboveMonthlyBalance() {
+    properties.setEnabled(true);
+    when(mapper.sumTokensForBudget(any(), any(), eq("user:1"), isNull(), isNull(), any()))
+        .thenReturn(10L, 970L);
+
+    TokenBudgetDecision decision =
+        service.check(
+            new TokenBudgetRequest(TokenBudgetScope.USER, "user:1", TokenUsageType.CHAT, 31));
+
+    assertThat(decision.allowed()).isFalse();
+    assertThat(decision.limit()).isEqualTo(1000);
+    assertThat(decision.used()).isEqualTo(970);
+    assertThat(decision.remaining()).isZero();
+  }
+
+  @Test
+  void shouldRejectZeroEstimateOnceLedgerReachesLimit() {
+    properties.setEnabled(true);
+    when(mapper.sumTokensForBudget(any(), any(), eq("user:1"), isNull(), isNull(), any()))
+        .thenReturn(100L);
+
+    TokenBudgetDecision decision =
+        service.check(
+            new TokenBudgetRequest(TokenBudgetScope.USER, "user:1", TokenUsageType.CHAT, 0));
+
+    assertThat(decision.allowed()).isFalse();
+    assertThat(decision.used()).isEqualTo(100);
+    assertThat(decision.remaining()).isZero();
+  }
+
+  @Test
   void shouldBypassWhenDisabled() {
     properties.setEnabled(false);
     TokenBudgetRequest request =
