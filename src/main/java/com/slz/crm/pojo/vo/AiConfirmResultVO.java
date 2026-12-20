@@ -7,10 +7,13 @@ import lombok.Data;
 @Data
 public class AiConfirmResultVO {
 
+  /** 已持久化的动作状态。 */
+  private String status;
+
   /** 执行结果 JSON（与原确认接口返回格式一致） */
   private String result;
 
-  /** 新创建实体的引用（幂等返回与失败路径为空列表） */
+  /** 当前可读取的业务实体引用。 */
   private List<ReferenceItem> references;
 
   @Data

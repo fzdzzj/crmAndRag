@@ -31,7 +31,7 @@ class ContactTaskActionExecutorTest {
   @Test
   @DisplayName("正常落库：字段映射到 ContactTaskDTO 并调用 create")
   void successCreatesViaService() throws Exception {
-    when(contactTaskService.create(any())).thenReturn(true);
+    when(contactTaskService.createAndGetId(any())).thenReturn(123L);
 
     AiExecutionResult result =
         executor.execute(
@@ -40,7 +40,7 @@ class ContactTaskActionExecutorTest {
                 + "\"priorityStr\":\"高\",\"assigneeId\":7}");
 
     ArgumentCaptor<ContactTaskDTO> captor = ArgumentCaptor.forClass(ContactTaskDTO.class);
-    verify(contactTaskService).create(captor.capture());
+    verify(contactTaskService).createAndGetId(captor.capture());
     ContactTaskDTO dto = captor.getValue();
     assertEquals(5L, dto.getCompanyId());
     assertEquals("下周拜访", dto.getTaskTitle());
@@ -59,12 +59,13 @@ class ContactTaskActionExecutorTest {
         dto.getEndTime());
 
     assertEquals("contactTask", objectMapper.readTree(result.getResult()).get("created").asText());
+    assertEquals("123", objectMapper.readTree(result.getResult()).get("taskId").asText());
   }
 
   @Test
   @DisplayName("业务失败（create 返回 false）抛出且无引用")
   void businessFailureThrows() {
-    when(contactTaskService.create(any())).thenReturn(false);
+    when(contactTaskService.createAndGetId(any())).thenReturn(null);
 
     assertThrows(
         RuntimeException.class, () -> executor.execute("{\"companyId\":5,\"taskTitle\":\"下周拜访\"}"));

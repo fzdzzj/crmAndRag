@@ -14,4 +14,5 @@ public class AiPendingActionVO {
   private List<String> missingFields;
   private String preview;
   private LocalDateTime expireTime;
+  private List<AiConfirmResultVO.ReferenceItem> references;
 }

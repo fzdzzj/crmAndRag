@@ -16,6 +16,8 @@ public interface ContactTaskService {
    */
   Boolean create(ContactTaskDTO contactTaskDTO);
 
+  Long createAndGetId(ContactTaskDTO contactTaskDTO);
+
   /**
    * 批量删除联络任务
    *

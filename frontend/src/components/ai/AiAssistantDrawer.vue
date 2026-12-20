@@ -76,13 +76,24 @@
             <!-- 简化 actionCard 渲染（历史或如果下发） -->
             <div v-if="msg.msgType === 'actionCard' && msg.payload" class="action-card">
               <div>操作: {{ actionField(msg, 'actionType') || '待确认' }}</div>
-              <div v-if="actionField(msg, 'status') && actionField(msg, 'status') !== 'PENDING'">状态: {{ actionField(msg, 'status') }}</div>
-              <div v-else class="actions">
+              <div v-if="actionStatus(msg)">状态: {{ actionStatusLabel(msg) }}</div>
+              <div v-if="actionState(msg)?.references?.length" class="refs">
+                <Tag
+                  v-for="reference in actionState(msg)?.references"
+                  :key="reference.id"
+                  color="blue"
+                  @click="jumpReference(reference)"
+                >
+                  {{ refLabel(reference) }}{{ refIdSuffix(reference) }}
+                </Tag>
+              </div>
+              <div v-if="['', 'PENDING', 'FAILED'].includes(actionStatus(msg))" class="actions">
                 <Button size="small" :loading="actionLoading" @click="doConfirm(actionPendingId(msg))">确认</Button>
                 <Button size="small" @click="doCancel(actionPendingId(msg))">取消</Button>
                 <!-- 简化编辑，实际应有候选选择 -->
                 <Button size="small" @click="doEdit(actionPendingId(msg), msg.payload)">编辑</Button>
               </div>
+              <Button v-if="actionPendingId(msg)" size="small" type="link" :disabled="actionLoading" @click="refreshActionStatus(msg)">核对状态</Button>
             </div>
           </div>
           <div v-if="msg.interrupted" class="interrupted">已中断</div>
@@ -611,7 +622,8 @@ function openBusinessSource(source: unknown) {
   jumpToBusiness(type, id);
 }
 
-const actionLoading = computed(() => action.loading.value);
+const refreshingAction = ref(false);
+const actionLoading = computed(() => action.loading.value || refreshingAction.value);
 
 /** 从消息 payload（unknown）中安全取出 pendingId */
 function actionPendingId(msg: ChatMessage): string | undefined {
@@ -626,16 +638,44 @@ function actionField(msg: ChatMessage, field: string): string {
   return typeof v === 'string' || typeof v === 'number' ? String(v) : '';
 }
 
+function actionState(msg: ChatMessage) {
+  const pendingId = actionPendingId(msg);
+  return pendingId ? action.statuses.value[pendingId] : undefined;
+}
+
+function actionStatus(msg: ChatMessage): string {
+  return actionState(msg)?.status ?? actionField(msg, 'status');
+}
+
+const actionStatusLabels: Readonly<Record<string, string>> = {
+  DRAFTING: '草稿待补充',
+  PENDING: '待确认',
+  CONFIRMED: '已提交到 CRM',
+  CANCELLED: '已取消',
+  EXPIRED: '已过期',
+  FAILED: '执行失败',
+};
+
+function actionStatusLabel(msg: ChatMessage): string {
+  const status = actionStatus(msg);
+  return actionStatusLabels[status] ?? status;
+}
+
+async function refreshActionStatus(msg: ChatMessage) {
+  const pendingId = actionPendingId(msg);
+  if (!pendingId || actionLoading.value) return;
+  refreshingAction.value = true;
+  try {
+    if (!(await action.getStatus(pendingId))) antdMessage.warning('暂时无法读取操作状态');
+  } finally {
+    refreshingAction.value = false;
+  }
+}
+
 async function doConfirm(pendingId?: string) {
   if (!pendingId) return;
   try {
-    const res = await action.confirm(pendingId);
-    // 使用返回状态刷新卡片，而非硬编码
-    const rawStatus = (res as Record<string, unknown> | undefined)?.status;
-    const status = typeof rawStatus === 'string' ? rawStatus : 'CONFIRMED';
-    antdMessage.success(`已确认，状态: ${status}`);
-    // 刷新当前消息或会话
-    void sessionMessages.refetch?.();
+    await action.confirm(pendingId);
   } catch {
     /* confirm 内部已提示 */
   }

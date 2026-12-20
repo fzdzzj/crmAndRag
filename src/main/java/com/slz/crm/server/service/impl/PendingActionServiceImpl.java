@@ -42,6 +42,7 @@ public class PendingActionServiceImpl
   @Autowired private AiProperties aiProperties;
 
   @Autowired private PermissionService permissionService;
+  @Autowired private PendingActionReceiptSupport receipts;
 
   @Autowired private List<AiActionValidator> validators;
 
@@ -117,7 +118,8 @@ public class PendingActionServiceImpl
   @Transactional(rollbackFor = Exception.class)
   public AiDraftResult mergeDraft(String pendingId, Long userId, String incrementJson) {
     AiPendingActionEntity entity =
-        PendingActionGuards.getOwnedEntity(pendingId, userId, this::getByPendingId);
+        PendingActionGuards.getOwnedEntity(
+            pendingId, userId, id -> getByPendingIdForUpdate(id, userId));
 
     if (!PendingActionStatus.DRAFTING.getValue().equals(entity.getStatus())) {
 
@@ -164,23 +166,15 @@ public class PendingActionServiceImpl
 
   @Override
   @Transactional(rollbackFor = Exception.class)
-  @SuppressWarnings("PMD.AvoidCatchingGenericException") // 执行器外呼+ORM确认多源，失败标记FAILED后按业务异常上抛
   public AiConfirmResultVO confirm(String pendingId, Long userId) {
     AiPendingActionEntity entity =
-        PendingActionGuards.getOwnedEntity(pendingId, userId, this::getByPendingId);
+        PendingActionGuards.getOwnedEntity(
+            pendingId, userId, id -> getByPendingIdForUpdate(id, userId));
 
-    // 终态幂等（本次未真实执行，不携带引用）
     PendingActionStatus currentStatus = PendingActionStatus.fromValue(entity.getStatus());
     AiConfirmResultVO result;
-    if (currentStatus != null
-        && (currentStatus == PendingActionStatus.CONFIRMED
-            || currentStatus == PendingActionStatus.CANCELLED
-            || currentStatus == PendingActionStatus.EXPIRED)) {
-
-      String idempotentResult =
-          entity.getResult() != null ? entity.getResult() : "{\"message\":\"操作已处理\"}";
-
-      result = PendingActionPayloadSupport.toConfirmResult(idempotentResult, List.of());
+    if (currentStatus != null && currentStatus.isTerminal()) {
+      result = receipts.terminalResult(entity, currentStatus, userId);
     } else {
       result = executePendingAction(entity, pendingId, userId);
     }
@@ -208,13 +202,7 @@ public class PendingActionServiceImpl
       throw new BaseException(ErrorCode.AI_ACTION_PARAM_MISSING, "当前状态不可确认，请先补齐参数");
     }
 
-    // 校验过期
-    if (entity.getExpireTime() != null && entity.getExpireTime().isBefore(LocalDateTime.now())) {
-
-      self.markExpired(pendingId);
-
-      throw new BaseException(ErrorCode.AI_ACTION_TIMEOUT, "确认已超时，请重新发起");
-    }
+    requireUnexpired(entity, pendingId);
 
     // 条件更新抢占执行权（防并发双击）
     int affected =
@@ -248,21 +236,32 @@ public class PendingActionServiceImpl
     try {
       execResult = executor.execute(entity.getPayload());
 
-      update(
-          new UpdateWrapper<AiPendingActionEntity>()
-              .eq("pending_id", pendingId)
-              .set("result", execResult.getResult()));
+      boolean persisted =
+          update(
+              new UpdateWrapper<AiPendingActionEntity>()
+                  .eq("pending_id", pendingId)
+                  .set("result", execResult.getResult()));
+      if (!persisted) {
+        throw new IllegalStateException("未保存动作回执");
+      }
 
     } catch (Exception e) {
 
       log.error("执行待确认操作失败, pendingId={}", pendingId, e);
 
-      markFailedAfterRollback(pendingId, buildErrorJson());
+      afterRollback(pendingId, () -> self.markFailed(pendingId, buildErrorJson()));
 
       throw new BaseException(ErrorCode.AI_ACTION_EXECUTE_FAILED, "执行失败，请稍后重试");
     }
-    return PendingActionPayloadSupport.toConfirmResult(
-        execResult.getResult(), execResult.getReferences());
+    return receipts.confirmedResult(
+        entity.getActionType(), execResult.getResult(), execResult.getReferences(), userId);
+  }
+
+  private void requireUnexpired(AiPendingActionEntity entity, String pendingId) {
+    if (entity.getExpireTime() != null && entity.getExpireTime().isBefore(LocalDateTime.now())) {
+      afterRollback(pendingId, () -> self.markExpired(pendingId));
+      throw new BaseException(ErrorCode.AI_ACTION_TIMEOUT, "确认已超时，请重新发起");
+    }
   }
 
   @Override
@@ -271,7 +270,11 @@ public class PendingActionServiceImpl
     update(
         new UpdateWrapper<AiPendingActionEntity>()
             .eq("pending_id", pendingId)
-            .eq("status", PendingActionStatus.PENDING.getValue())
+            .in(
+                "status",
+                PendingActionStatus.PENDING.getValue(),
+                PendingActionStatus.FAILED.getValue())
+            .lt("expire_time", LocalDateTime.now())
             .set("status", PendingActionStatus.EXPIRED.getValue())
             .set("updated_time", LocalDateTime.now()));
   }
@@ -293,9 +296,9 @@ public class PendingActionServiceImpl
   }
 
   @SuppressWarnings("PMD.AvoidCatchingGenericException") // 回滚后写失败状态旁路，失败仅记日志
-  private void markFailedAfterRollback(String pendingId, String resultJson) {
+  private void afterRollback(String pendingId, Runnable updateStatus) {
     if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-      self.markFailed(pendingId, resultJson);
+      updateStatus.run();
       return;
     }
 
@@ -307,9 +310,9 @@ public class PendingActionServiceImpl
               return;
             }
             try {
-              self.markFailed(pendingId, resultJson);
+              updateStatus.run();
             } catch (Exception markFailedException) {
-              log.error("回滚后写入执行失败状态异常, pendingId={}", pendingId, markFailedException);
+              log.error("回滚后写入动作状态异常, pendingId={}", pendingId, markFailedException);
             }
           }
         });
@@ -345,7 +348,8 @@ public class PendingActionServiceImpl
   @Transactional(rollbackFor = Exception.class)
   public AiPendingActionVO edit(String pendingId, Long userId, String payloadJson) {
     AiPendingActionEntity entity =
-        PendingActionGuards.getOwnedEntity(pendingId, userId, this::getByPendingId);
+        PendingActionGuards.getOwnedEntity(
+            pendingId, userId, id -> getByPendingIdForUpdate(id, userId));
 
     // 运行时权限校验（与 confirm 一致）
     PendingActionGuards.requirePermission(entity.getActionType(), userId, permissionService);
@@ -404,8 +408,18 @@ public class PendingActionServiceImpl
       result = null;
     } else {
       result = PendingActionPayloadSupport.toVO(entity);
+      result.setReferences(receipts.readStatusReferences(entity, userId));
     }
     return result;
+  }
+
+  private AiPendingActionEntity getByPendingIdForUpdate(String pendingId, Long userId) {
+    return getOne(
+        new LambdaQueryWrapper<AiPendingActionEntity>()
+            .eq(AiPendingActionEntity::getPendingId, pendingId)
+            .eq(AiPendingActionEntity::getUserId, userId)
+            .last("FOR UPDATE"),
+        false);
   }
 
   @Override

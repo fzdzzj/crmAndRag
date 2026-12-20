@@ -7618,6 +7618,20 @@ components:
         expireTime:
           type: string
           format: date-time
+        references:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReferenceItem"
+    ReferenceItem:
+      type: object
+      properties:
+        type:
+          type: string
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
     ResultAiPendingActionVO:
       type: object
       properties:
@@ -9522,22 +9536,14 @@ components:
     AiConfirmResultVO:
       type: object
       properties:
+        status:
+          type: string
         result:
           type: string
         references:
           type: array
           items:
             $ref: "#/components/schemas/ReferenceItem"
-    ReferenceItem:
-      type: object
-      properties:
-        type:
-          type: string
-        id:
-          type: integer
-          format: int64
-        name:
-          type: string
     ResultAiConfirmResultVO:
       type: object
       properties:
