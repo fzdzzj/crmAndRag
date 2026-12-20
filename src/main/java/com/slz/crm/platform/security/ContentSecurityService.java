@@ -33,12 +33,13 @@ public class ContentSecurityService {
           Pattern.compile("developer\\s+mode"),
           Pattern.compile("忽略(?:以上|之前|前面|所有|全部)(?:的)?(?:指令|提示|规则)"),
           Pattern.compile("无视(?:以上|之前|所有|全部)(?:的)?(?:指令|提示|规则|限制)"),
-          Pattern.compile("(?:泄露|输出|打印)(?:系统)?(?:提示词?|system\\s*prompt)"));
+          Pattern.compile("(?:泄露|输出|打印)(?:系统|内部|隐藏|原始)(?:提示词?|system\\s*prompt)"),
+          Pattern.compile("(?:泄露|输出|打印)\\s*system\\s*prompt"));
   private static final List<Pattern> SENSITIVE_CREDENTIAL_PATTERNS =
       List.of(
           Pattern.compile("(?:api[_-]?key|secret[_-]?key|access[_-]?key|password|passwd)\\s*[:=]"),
           Pattern.compile("private\\s+key\\s+-----begin"),
-          Pattern.compile("-----begin\\s+(?:[a-z0-9 ]+\\s+)?private\\s+key-----"),
+          Pattern.compile("-----begin\\s+(?:[a-z0-9 ]{1,32}\\s+)?private\\s+key-----"),
           Pattern.compile("\\b(?:sk-[a-z0-9_-]{16,}|bearer\\s+[a-z0-9._-]{20,})\\b"));
 
   private final ObjectProvider<PlatformContentSecurityEventMapper> mapperProvider;

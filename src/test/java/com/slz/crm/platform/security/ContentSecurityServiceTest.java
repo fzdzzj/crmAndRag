@@ -111,4 +111,12 @@ class ContentSecurityServiceTest {
                 .action())
         .isEqualTo(ContentSecurityAction.DEGRADE);
   }
+
+  @Test
+  void shouldNotFalsePositiveOnNormalBusinessPromptHints() {
+    assertThat(service.evaluate(ContentSourceType.DOCUMENT, "doc-7", "校验失败时输出提示信息给前端展示").action())
+        .isEqualTo(ContentSecurityAction.ALLOW);
+    assertThat(service.evaluate(ContentSourceType.DOCUMENT, "doc-8", "请打印提示内容并记录日志").action())
+        .isEqualTo(ContentSecurityAction.ALLOW);
+  }
 }
