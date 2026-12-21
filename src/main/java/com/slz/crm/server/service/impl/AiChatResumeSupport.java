@@ -206,7 +206,7 @@ final class AiChatResumeSupport {
    * Token 预算检查（wire-built-unfinished-infra 任务 1.2）：超限发 TOKEN_BUDGET_EXCEEDED 错误事件并 complete
    * 会话，与频次限流同构的既有配额拒绝语义；实际用量仍由流终 recordTokenUsage 上报（先查后扣）。
    *
-   * <p>预算服务缺席（手工装配单测）或 userId 缺席时空跳过；预估 token 未知按契约传 0，即仅拦截「当前周期已超限」。
+   * <p>预算服务缺席（手工装配单测）或 userId 缺席时空跳过。预估 token 未知时传 0，只检查当前周期已落账用量是否达到上限。
    */
   static boolean rejectIfBudgetExceeded(
       TokenBudgetService tokenBudgetService,
@@ -218,7 +218,7 @@ final class AiChatResumeSupport {
       TokenBudgetDecision decision =
           tokenBudgetService.check(
               new TokenBudgetRequest(
-                  TokenBudgetScope.USER, String.valueOf(userId), TokenUsageType.CHAT, 0L));
+                  TokenBudgetScope.USER, "user:" + userId, TokenUsageType.CHAT, 0L));
       if (!decision.allowed()) {
         eventWriter.sendError(
             emitter,

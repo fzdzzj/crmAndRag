@@ -13,7 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * 新增跟进任务执行器（CREATE_CONTACT_TASK） 委托 ContactTaskService.create()，companyId
+ * 新增跟进任务执行器（CREATE_CONTACT_TASK） 委托 ContactTaskService.createAndGetId()，companyId
  * 已由校验层解析，任务主题/状态/优先级兜底由该服务内置 extend-ai-draft-and-eval 任务 1.2
  */
 @Slf4j
@@ -58,14 +58,15 @@ public class ContactTaskActionExecutor implements AiActionExecutor {
       dto.setStatusStr(payload.getStatusStr());
       dto.setAssigneeId(payload.getAssigneeId());
 
-      boolean created = Boolean.TRUE.equals(contactTaskService.create(dto));
-      if (!created) {
+      Long taskId = contactTaskService.createAndGetId(dto);
+      if (taskId == null) {
         throw new IllegalStateException("新增跟进任务失败");
       }
 
       Map<String, Object> resultData = new java.util.HashMap<>();
 
       resultData.put("created", "contactTask");
+      resultData.put("taskId", taskId.toString());
 
       resultData.put("taskTitle", payload.getTaskTitle());
 

@@ -62,6 +62,11 @@ class PendingActionServiceImplTest {
     ReflectionTestUtils.setField(service, "baseMapper", mapper);
     ReflectionTestUtils.setField(service, "aiProperties", new AiProperties());
     ReflectionTestUtils.setField(service, "permissionService", permissionService);
+    ReflectionTestUtils.setField(
+        service,
+        "receipts",
+        new PendingActionReceiptSupport(
+            new com.fasterxml.jackson.databind.ObjectMapper(), null, permissionService, null));
     ReflectionTestUtils.setField(service, "validators", List.of(validator));
     ReflectionTestUtils.setField(service, "executors", List.of(executor));
     ReflectionTestUtils.setField(service, "self", service);
@@ -182,6 +187,7 @@ class PendingActionServiceImplTest {
 
     AiConfirmResultVO result = service.confirm(entity.getPendingId(), 2L);
 
+    assertThat(result.getStatus()).isEqualTo("CONFIRMED");
     assertThat(result.getResult()).isEqualTo("{\"created\":1}");
     assertThat(result.getReferences()).isEmpty();
     verify(executor).execute("{\"a\":1}");
@@ -193,11 +199,38 @@ class PendingActionServiceImplTest {
     entity.setStatus("CONFIRMED");
     entity.setResult("{\"created\":1}");
     stubFind(entity);
+    when(permissionService.hasPermission(eq(2L), any())).thenReturn(true);
 
     AiConfirmResultVO result = service.confirm(entity.getPendingId(), 2L);
 
     assertThat(result.getResult()).isEqualTo("{\"created\":1}");
     assertThat(result.getReferences()).isEmpty();
+    verify(executor, never()).execute(any());
+  }
+
+  @Test
+  void confirm_cancelled_returnsPersistedStatusWithoutExecution() throws Exception {
+    AiPendingActionEntity entity = pending("{}");
+    entity.setStatus("CANCELLED");
+    stubFind(entity);
+
+    AiConfirmResultVO result = service.confirm(entity.getPendingId(), 2L);
+
+    assertThat(result.getStatus()).isEqualTo("CANCELLED");
+    assertThat(result.getReferences()).isEmpty();
+    verify(executor, never()).execute(any());
+  }
+
+  @Test
+  void confirm_previouslyConfirmed_rechecksCurrentWritePermission() throws Exception {
+    AiPendingActionEntity entity = pending("{}");
+    entity.setStatus("CONFIRMED");
+    stubFind(entity);
+    when(permissionService.hasPermission(eq(2L), any())).thenReturn(false);
+
+    assertThatThrownBy(() -> service.confirm(entity.getPendingId(), 2L))
+        .isInstanceOf(BaseException.class)
+        .hasMessageContaining("无权限");
     verify(executor, never()).execute(any());
   }
 

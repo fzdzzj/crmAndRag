@@ -254,3 +254,19 @@
 - [ ] 页面：`/finance` 发票/回款表 | 同一按钮按 `type` 在发票与回款两契约端点间三元切换（如 `:endpoint="type === 'invoice' ? 'POST /invoice/info' : 'POST /payment/record'"`），有对应权限的账号才渲染
 - [ ] 门禁：`mvn test -Dtest=EndpointPermissionCatalogGenTest`（默认逐字校验生成物，`-Dpermission.endpoints.update=true` 重写）与 `mvn test -Dtest=PermissionSiteAuditTest`（`:allow=` 白名单外清零）默认随 surefire 全量跑；`src/utils/__tests__/endpointPermission.test.ts` 覆盖解析器已登记 / 未登记（fail-closed + console.warn 一次）/ OPEN（null 放行）/ 空值四类
 
+## fix-crm-sales-flow-consistency（线索转化状态）
+
+- [ ] 销售线索页 | 编辑未转化线索时，状态可选择「待跟进」「跟进中」「已关闭无效」。列表筛选仍提供「已转化」。
+- [ ] 销售线索页 | 从转化入口完成操作后，线索显示「已转化」并关联客户和联系人。有线索查看权限的账号重试时返回首笔转化的关联 ID；仅有新增权限的账号无法读取历史回执。
+
+## verify-opportunity-assistant-action-receipts（跟进任务确认回执）
+
+- [ ] AI 助手 | 确认跟进任务后显示「已提交到 CRM」，点击引用打开刚创建的任务。重新进入历史会话，通过「核对状态」取得同一任务。
+- [ ] AI 助手 | 模拟确认已提交但应答中断。客户端读取状态，回执显示同一任务，任务列表只有一条新记录。
+- [ ] AI 助手 | 分别确认已取消和已过期的历史卡片，提示对应状态。撤销任务详情权限后重新核对，回执保留提交状态，任务链接消失。
+
+## fix-crm-agent-browser-journeys（权限名等价、线索转化关联、任务回执深链接）
+
+- [ ] 权限门控 | 真实 `getMyPermission` 返回裸枚举名时，已授权账号可见编辑/一键转等 `Permission` 入口；历史 `模块:枚举名` 仍兼容；未授权、错误权限名、空列表、未登记端点隐藏，OPEN 端点保持放行。
+- [ ] 销售线索页 | 有 `CUSTOMER_VIEW_COMPANY` 的账号打开已转化线索“查看详情”，经真实详情 API 展示关联客户/联系人（未创建商机有明确文案）；刷新、关闭重开详情后仍为同一真实关联 ID；历史空/部分关联不报错且无无效链接。
+- [ ] AI 助手 | 点击 `CONTACT_TASK` 回执引用跳转 `#assist-task-<id>` 并打开同一任务详情；已在任务页再次点击仍可打开；撤权、删除、无效 ID 不展示受保护详情。

@@ -92,6 +92,11 @@ import {
 import ViewContactTaskModal from '@/components/contact/ViewContactTaskModal.vue';
 import CreateContactTaskModal from '@/components/contact/CreateContactTaskModal.vue';
 import EditContactTaskModal from '@/components/contact/EditContactTaskModal.vue';
+import { parseAssistTaskHash } from '@/utils/businessSourceJump';
+import {
+  assistTaskOpenRequest,
+  clearContactTaskOpenRequest,
+} from '@/utils/contactTaskDeepLink';
 
 definePage({
   name: 'contactTask',
@@ -123,19 +128,25 @@ const createContactTaskModalRef = ref<InstanceType<typeof CreateContactTaskModal
 const editContactTaskModalRef = ref<InstanceType<typeof EditContactTaskModal>>();
 const route = useRoute();
 
-let openedAssistTaskId: number | undefined;
+function openAssistTaskDetail(taskId: number | undefined) {
+  if (!taskId) return;
+  void nextTick(() => {
+    viewContactTaskModalRef.value?.open({ id: taskId } as ContactTaskListItem);
+  });
+}
+
 watch(
   () => route.hash,
-  (hash) => {
-    const matched = /^#assist-task-(\d+)$/.exec(hash);
-    const taskId = matched ? Number(matched[1]) : undefined;
-    if (!taskId || taskId === openedAssistTaskId) {
-      return;
-    }
-    openedAssistTaskId = taskId;
-    void nextTick(() => {
-      viewContactTaskModalRef.value?.open({ id: taskId } as ContactTaskListItem);
-    });
+  (hash) => openAssistTaskDetail(parseAssistTaskHash(hash)),
+  { immediate: true },
+);
+
+watch(
+  () => assistTaskOpenRequest.value,
+  (request) => {
+    if (!request) return;
+    openAssistTaskDetail(request.id);
+    clearContactTaskOpenRequest(request.seq);
   },
   { immediate: true },
 );

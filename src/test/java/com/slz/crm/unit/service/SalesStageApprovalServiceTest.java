@@ -1,6 +1,7 @@
 package com.slz.crm.unit.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -10,8 +11,10 @@ import static org.mockito.Mockito.*;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.slz.crm.common.enumeration.ErrorCode;
 import com.slz.crm.common.exiception.BaseException;
 import com.slz.crm.common.untils.BaseUnit;
+import com.slz.crm.knowledge.ingestion.SalesOpportunityIngestionService;
 import com.slz.crm.pojo.ao.RoleAO;
 import com.slz.crm.pojo.dto.AssistApplyItem;
 import com.slz.crm.pojo.dto.SalesStageApprovalDTO;
@@ -23,6 +26,7 @@ import com.slz.crm.server.mapper.SalesStageApprovalMapper;
 import com.slz.crm.server.service.AssistRequestService;
 import com.slz.crm.server.service.impl.SalesStageApprovalServiceImpl;
 import java.util.List;
+import java.util.concurrent.Executor;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -30,10 +34,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** 销售阶段审批服务单元测试。 */
 @ExtendWith(MockitoExtension.class)
@@ -49,6 +58,8 @@ class SalesStageApprovalServiceTest {
   @Mock private SalesStageApprovalMapper salesStageApprovalMapper;
   @Mock private SalesOpportunityMapper salesOpportunityMapper;
   @Mock private AssistRequestService assistRequestService;
+  @Mock private SalesOpportunityIngestionService salesOpportunityIngestionService;
+  @Mock private Executor embeddingTaskExecutor;
   @InjectMocks private SalesStageApprovalServiceImpl salesStageApprovalService;
 
   @BeforeEach
@@ -93,19 +104,106 @@ class SalesStageApprovalServiceTest {
     verify(salesStageApprovalMapper, never()).insert(any(SalesStageApprovalEntity.class));
   }
 
-  @Test
-  @DisplayName("审批终态应取消该审批下尚未处理的协助")
-  void updateShouldCancelPendingAssistsWhenApprovalEnds() {
-    authenticateAs(1002L);
-    SalesStageApprovalEntity pending = approval(5001L, 2001L, 1, 2, 0);
-    pending.setApproverId(1002L);
-    when(salesStageApprovalMapper.selectById(5001L)).thenReturn(pending);
+  @ParameterizedTest
+  @ValueSource(ints = {2, 3})
+  @DisplayName("拒绝和退回应取消待协助而不推进商机")
+  void updateShouldCancelPendingAssistsWithoutAdvancing(int status) {
+    stubPendingApproval();
     when(salesStageApprovalMapper.updateById(any(SalesStageApprovalEntity.class))).thenReturn(1);
 
-    salesStageApprovalService.updateById(validUpdateRequest(5001L, 2));
+    salesStageApprovalService.updateById(validUpdateRequest(5001L, status));
 
     verify(assistRequestService)
         .cancelPendingByRecord(eq("sales_stage_approval"), eq(5001L), contains("审批已结束"));
+    verifyNoInteractions(
+        salesOpportunityMapper, salesOpportunityIngestionService, embeddingTaskExecutor);
+  }
+
+  @Test
+  @DisplayName("同意时以申请阶段推进并在事务提交后读取商机最新数据重建向量")
+  void approvalShouldReindexAfterCommit() {
+    stubPendingApproval();
+    when(salesOpportunityMapper.advanceStage(2001L, 1, 2)).thenReturn(1);
+    when(salesStageApprovalMapper.updateById(any(SalesStageApprovalEntity.class))).thenReturn(1);
+    SalesOpportunityEntity updatedOpportunity = new SalesOpportunityEntity();
+    updatedOpportunity.setId(2001L);
+    updatedOpportunity.setStage(2);
+    when(salesOpportunityMapper.selectById(2001L)).thenReturn(updatedOpportunity);
+    TransactionSynchronizationManager.initSynchronization();
+    try {
+      assertTrue(salesStageApprovalService.updateById(validUpdateRequest(5001L, 1)));
+
+      ArgumentCaptor<SalesStageApprovalEntity> update =
+          ArgumentCaptor.forClass(SalesStageApprovalEntity.class);
+      verify(salesStageApprovalMapper).updateById(update.capture());
+      SalesStageApprovalEntity updated = update.getValue();
+      assertEquals(5001L, updated.getId());
+      assertEquals(7, updated.getVersion());
+      assertEquals(1, updated.getApprovalStatus());
+      assertEquals("审批意见", updated.getApprovalOpinion());
+      assertNotNull(updated.getApprovalTime());
+      assertNull(updated.getApplyTime());
+      assertNull(updated.getTargetStage());
+      verify(assistRequestService)
+          .cancelPendingByRecord(eq("sales_stage_approval"), eq(5001L), contains("审批已结束"));
+      verify(salesOpportunityMapper, never()).selectById(2001L);
+      verifyNoInteractions(embeddingTaskExecutor);
+
+      List<TransactionSynchronization> synchronizations =
+          TransactionSynchronizationManager.getSynchronizations();
+      assertEquals(1, synchronizations.size());
+      synchronizations.getFirst().afterCommit();
+      ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
+      verify(embeddingTaskExecutor).execute(task.capture());
+      verifyNoInteractions(salesOpportunityIngestionService);
+      task.getValue().run();
+      verify(salesOpportunityIngestionService).ingest(updatedOpportunity);
+    } finally {
+      TransactionSynchronizationManager.clearSynchronization();
+    }
+  }
+
+  @Test
+  @DisplayName("已变更阶段的商机不可被旧审批覆盖")
+  void approvalShouldRejectStaleStage() {
+    stubPendingApproval();
+    SalesOpportunityEntity currentOpportunity = new SalesOpportunityEntity();
+    currentOpportunity.setId(2001L);
+    currentOpportunity.setStage(3);
+    when(salesOpportunityMapper.selectByIdForUpdate(2001L)).thenReturn(currentOpportunity);
+
+    BaseException exception =
+        assertThrows(
+            BaseException.class,
+            () -> salesStageApprovalService.updateById(validUpdateRequest(5001L, 1)));
+
+    assertEquals(ErrorCode.UPDATE_FAILED.getCode(), exception.getCode());
+    verify(salesOpportunityMapper).advanceStage(2001L, 1, 2);
+    verify(salesStageApprovalMapper, never()).updateById(any(SalesStageApprovalEntity.class));
+    verifyNoInteractions(
+        assistRequestService, salesOpportunityIngestionService, embeddingTaskExecutor);
+  }
+
+  @Test
+  @DisplayName("审批状态并发更新失败时不取消待协助或调度重建向量")
+  void approvalConflictShouldNotScheduleReindex() {
+    stubPendingApproval();
+    when(salesOpportunityMapper.advanceStage(2001L, 1, 2)).thenReturn(1);
+    TransactionSynchronizationManager.initSynchronization();
+    try {
+      BaseException exception =
+          assertThrows(
+              BaseException.class,
+              () -> salesStageApprovalService.updateById(validUpdateRequest(5001L, 1)));
+
+      assertEquals(ErrorCode.UPDATE_FAILED.getCode(), exception.getCode());
+      assertTrue(TransactionSynchronizationManager.getSynchronizations().isEmpty());
+      verify(salesOpportunityMapper).advanceStage(2001L, 1, 2);
+      verifyNoInteractions(
+          assistRequestService, salesOpportunityIngestionService, embeddingTaskExecutor);
+    } finally {
+      TransactionSynchronizationManager.clearSynchronization();
+    }
   }
 
   @Test
@@ -332,6 +430,14 @@ class SalesStageApprovalServiceTest {
     request.setApprovalStatus(List.of(statuses));
     request.setApprovalOpinion("审批意见");
     return request;
+  }
+
+  private void stubPendingApproval() {
+    authenticateAs(1002L);
+    SalesStageApprovalEntity pending = approval(5001L, 2001L, 1, 2, 0);
+    pending.setApproverId(1002L);
+    pending.setVersion(7);
+    when(salesStageApprovalMapper.selectById(5001L)).thenReturn(pending);
   }
 
   private SalesStageApprovalEntity approval(

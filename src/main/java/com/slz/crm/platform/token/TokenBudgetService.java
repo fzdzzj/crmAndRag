@@ -99,11 +99,11 @@ public class TokenBudgetService {
         if (!monthlyDecision.allowed()) {
           result = monthlyDecision;
         } else {
-          // 同时通过日/月预算时，暴露更紧的剩余额度，避免调用方误用月度余量。
-          long limit = Math.min(dailyDecision.limit(), monthlyDecision.limit());
-          long used = Math.max(dailyDecision.used(), monthlyDecision.used());
-          long remaining = Math.min(dailyDecision.remaining(), monthlyDecision.remaining());
-          result = TokenBudgetDecision.allow(limit, used, request.estimatedTokens(), remaining);
+          // 上限、已用量和余量均取自余额更紧的同一周期。
+          result =
+              dailyDecision.remaining() <= monthlyDecision.remaining()
+                  ? dailyDecision
+                  : monthlyDecision;
         }
       }
     }
@@ -155,10 +155,10 @@ public class TokenBudgetService {
       LocalDateTime end,
       long limit) {
     long used = usedTokens(request, start, end);
-    // remaining 表示扣除本次预估后的余量，调用方能直接判断还能否继续发起后续调用。
-    long remaining = Math.max(0, limit - used - request.estimatedTokens());
+    long available = used >= limit ? 0 : limit - used;
+    long remaining = Math.max(0, available - request.estimatedTokens());
     TokenBudgetDecision result;
-    if (used >= limit || request.estimatedTokens() > remaining) {
+    if (available == 0 || request.estimatedTokens() > available) {
       long retryAfterSeconds = Math.max(1, Duration.between(now, end).getSeconds());
       meterRegistry
           .counter(

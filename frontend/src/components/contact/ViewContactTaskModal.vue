@@ -13,6 +13,7 @@ import {
   Button as AButton,
   List as AList,
   ListItem,
+  Empty,
   message,
 } from 'ant-design-vue';
 import { FileOutlined, DownloadOutlined } from '@ant-design/icons-vue';
@@ -50,8 +51,12 @@ const applyOpen = ref(false);
 const applyList = ref<AssistApplyItem[]>([]);
 const { mutateAsync: applyAssist, isPending: applyingAssist } = useApplyAssist();
 
-const { data: task, isLoading } = useQueryContactTaskDetail(taskId);
+const { data: task, isLoading, error: detailError } = useQueryContactTaskDetail(taskId);
 const { data: attachments } = useQueryContactTaskAttachments(taskId);
+const detailErrorText = computed(() => {
+  const error = detailError.value as { message?: string } | null | undefined;
+  return error?.message || '';
+});
 
 const taskTypeMap: Record<string, { text: string; color: string }> = {
   call: { text: '电话', color: 'blue' },
@@ -131,6 +136,9 @@ defineExpose({ open, close });
   >
     <Spin :spinning="isLoading" tip="Loading...">
       <ADescriptions v-if="task" bordered :column="1">
+      <ADescriptionsItem label="任务ID">
+        <span data-testid="contact-task-detail-id">#{{ task.id ?? '-' }}</span>
+      </ADescriptionsItem>
       <ADescriptionsItem label="任务标题">
         {{ task.taskTitle || '-' }}
       </ADescriptionsItem>
@@ -189,6 +197,10 @@ defineExpose({ open, close });
         {{ task.updateTime || '-' }}
       </ADescriptionsItem>
       </ADescriptions>
+      <Empty
+        v-else-if="!isLoading"
+        :description="detailErrorText || '暂无可查看的任务详情'"
+      />
       <div v-if="task?.id" class="mt-3 flex justify-end">
         <AButton type="link" @click="applyOpen = true">申请协助</AButton>
       </div>

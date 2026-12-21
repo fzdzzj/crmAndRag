@@ -60,6 +60,22 @@
             <Tag :color="statusColor((record as SalesLeadListItem).status)">
               {{ statusText((record as SalesLeadListItem).status) }}
             </Tag>
+            <Permission :endpoint="'GET /sales/lead/{id}'">
+              <div
+                v-if="hasRowAssociation(record as SalesLeadListItem)"
+                class="lead-row-association mt-1 text-xs text-gray-500"
+              >
+                <span v-if="(record as SalesLeadListItem).convertedCompanyId != null">
+                  关联客户 #{{ (record as SalesLeadListItem).convertedCompanyId }}
+                </span>
+                <span
+                  v-if="(record as SalesLeadListItem).convertedContactId != null"
+                  class="ml-2"
+                >
+                  关联联系人 #{{ (record as SalesLeadListItem).convertedContactId }}
+                </span>
+              </div>
+            </Permission>
           </template>
           <template v-else-if="column.key === 'action'">
             <span class="inline-flex items-center gap-2">
@@ -180,7 +196,7 @@
           <Input v-model:value="editForm.email" />
         </Form.Item>
         <Form.Item label="线索状态">
-          <Select v-model:value="editForm.status" :options="statusOptions" />
+          <Select v-model:value="editForm.status" :options="editableStatusOptions" />
         </Form.Item>
         <Form.Item label="线索来源">
           <Select v-model:value="editForm.source" allow-clear :options="sourceOptions" />
@@ -227,6 +243,8 @@
         </template>
       </Form>
     </Modal>
+
+    <LeadDetailModal ref="leadDetailModalRef" />
   </div>
 </template>
 
@@ -257,6 +275,7 @@ import {
 } from '@ant-design/icons-vue';
 import apiClient from '@/api/apiClient.ts';
 import { getUserOptions } from '@/api/axios';
+import LeadDetailModal from '@/components/sale/LeadDetailModal.vue';
 import {
   useQuerySalesLead,
   useCreateSalesLead,
@@ -295,6 +314,8 @@ const statusOptions = [
   { value: 2, label: '已转化' },
   { value: 3, label: '已关闭无效' },
 ];
+
+const editableStatusOptions = statusOptions.filter((option) => option.value !== 2);
 
 const sourceOptions = [
   { value: '展会', label: '展会' },
@@ -481,6 +502,16 @@ const convertForm = ref<{
   estimatedAmount?: number;
 }>({});
 const { mutateAsync: convertLead } = useConvertSalesLead();
+const leadDetailModalRef = ref<InstanceType<typeof LeadDetailModal>>();
+
+function hasRowAssociation(record: SalesLeadListItem): boolean {
+  return (
+    record.convertedCompanyId != null ||
+    record.convertedContactId != null ||
+    record.convertedOpportunityId != null
+  );
+}
+
 function openConvert(record: SalesLeadListItem) {
   convertTarget.value = record;
   convertForm.value = { createOpportunity: false, opportunityName: '', estimatedAmount: undefined };
@@ -506,7 +537,8 @@ async function confirmConvert() {
 
 // 查看
 function handleView(record: SalesLeadListItem) {
-  message.info(`线索：${record.name || ''}（${record.companyName || ''}）`);
+  if (!record.id) return;
+  leadDetailModalRef.value?.open(record);
 }
 
 // 删除

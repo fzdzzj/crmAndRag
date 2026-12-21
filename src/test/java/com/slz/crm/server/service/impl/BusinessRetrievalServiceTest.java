@@ -2,6 +2,8 @@ package com.slz.crm.server.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -42,6 +44,7 @@ import org.mockito.ArgumentCaptor;
  * owner_id、合同 owner 锚定 owner_id、跟进任务 owner 锚定 assignee_id（页面列表 SELF/DEPT 档判权字段同源）。
  */
 class BusinessRetrievalServiceTest {
+  private final BusinessRetrievalRowAccess rowAccess = mock(BusinessRetrievalRowAccess.class);
 
   private static final String CUSTOMER = "customer_company";
 
@@ -76,7 +79,10 @@ class BusinessRetrievalServiceTest {
     userMapper = mock(UserMapper.class);
     service =
         new BusinessRetrievalService(
-            vectorStore, embeddingService, dataScopeService, sysDeptMapper, userMapper);
+            vectorStore, embeddingService, dataScopeService, sysDeptMapper, userMapper, rowAccess);
+    when(rowAccess.currentRole(any())).thenReturn(new com.slz.crm.pojo.ao.RoleAO());
+    when(rowAccess.visibleIds(any(), any(), any()))
+        .thenAnswer(invocation -> java.util.Set.copyOf(invocation.<List<Long>>getArgument(2)));
     when(embeddingService.embed(any())).thenReturn(new float[] {0.1F, 0.2F});
   }
 
@@ -114,6 +120,53 @@ class BusinessRetrievalServiceTest {
   /** 五实体同档桩（多数既有场景：五面档位一致）。 */
   private void stubLevel(DataScopeLevel level) {
     stubLevels(level, level, level, level, level);
+  }
+
+  @Test
+  void retrieve_dropsCandidatesMissingFromCurrentReadableRowsEvenWithMatchingPayloadOwner() {
+    stubLevel(DataScopeLevel.SELF);
+    stubEmptyGrants(42L, 3L);
+    stubSearchSequence(
+        List.of(hit("customer-current", 88L, 0.8D, "当前客户")),
+        List.of(),
+        List.of(opportunityHit("opportunity-stale", 88L, 0.99D, "旧归属的商机")),
+        List.of(),
+        List.of());
+    doReturn(java.util.Set.of())
+        .when(rowAccess)
+        .visibleIds(any(), eq(OPPORTUNITY), eq(List.of(88L)));
+
+    BusinessRetrievalPort.BusinessRetrievalResult result =
+        service.retrieve(
+            new BusinessRetrievalPort.BusinessRetrievalQuery(
+                "跟进最新机会", userContext(42L, 3L, 11L), 1, 1));
+
+    assertThat(result.hitCount()).isEqualTo(1);
+    assertThat(result.context()).contains("当前客户").doesNotContain("旧归属的商机");
+    assertThat(result.sources())
+        .extracting(SourceReference::sourceType)
+        .containsExactly("CUSTOMER");
+  }
+
+  @Test
+  void retrieve_keepsDeptCandidateWhenOtherEntityHasSelfScope() {
+    stubLevels(
+        DataScopeLevel.SELF,
+        DataScopeLevel.NONE,
+        DataScopeLevel.DEPT,
+        DataScopeLevel.NONE,
+        DataScopeLevel.NONE);
+    stubEmptyGrants(43L, 3L);
+    stubSearchSequence(List.of(), List.of(opportunityHit("dept-opportunity", 88L, 0.9D, "部门可读商机")));
+
+    BusinessRetrievalPort.BusinessRetrievalResult result =
+        service.retrieve(
+            new BusinessRetrievalPort.BusinessRetrievalQuery(
+                "部门机会", userContext(43L, 3L, 11L), 5, 1));
+
+    assertThat(result.sources())
+        .extracting(SourceReference::sourceType)
+        .containsExactly("SALES_OPPORTUNITY");
   }
 
   /**

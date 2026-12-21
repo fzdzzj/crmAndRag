@@ -320,9 +320,20 @@ class CustomerRetrievalBenchmarkIT {
             + " chars="
             + charMeter);
 
-    // 2) 真 BusinessRetrievalService + ALL 档数据范围桩（评测上下文 ALL——权限面不混入质量评测）
+    // 2) 真 BusinessRetrievalService + 合成语料行权限桩。权限真库回归另测。
+    var rowAccess =
+        org.mockito.Mockito.mock(com.slz.crm.server.service.impl.BusinessRetrievalRowAccess.class);
+    org.mockito.Mockito.when(rowAccess.currentRole(org.mockito.ArgumentMatchers.any()))
+        .thenReturn(new com.slz.crm.pojo.ao.RoleAO());
+    org.mockito.Mockito.when(
+            rowAccess.visibleIds(
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any()))
+        .thenAnswer(invocation -> Set.copyOf(invocation.<List<Long>>getArgument(2)));
     BusinessRetrievalService retrieval =
-        new BusinessRetrievalService(entityStore, embeddingService, allScopeStub(), null, null);
+        new BusinessRetrievalService(
+            entityStore, embeddingService, allScopeStub(), null, null, rowAccess);
     UserContext evaluator =
         new UserContext(EVAL_USER_ID, 5L, 101L, DataScopeLevel.NONE, "customer-benchmark-runner");
     List<RagBenchmarkCase> suite = suite();

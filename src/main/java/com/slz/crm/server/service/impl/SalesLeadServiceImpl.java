@@ -4,10 +4,12 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.slz.crm.common.enumeration.ErrorCode;
+import com.slz.crm.common.enumeration.PermissionOperates;
 import com.slz.crm.common.exiception.BaseException;
 import com.slz.crm.common.untils.BaseUnit;
 import com.slz.crm.knowledge.ingestion.CustomerIngestionService;
 import com.slz.crm.knowledge.ingestion.SalesOpportunityIngestionService;
+import com.slz.crm.pojo.ao.RoleAO;
 import com.slz.crm.pojo.dto.LeadConvertDTO;
 import com.slz.crm.pojo.dto.SalesLeadDTO;
 import com.slz.crm.pojo.dto.SalesLeadQueryDTO;
@@ -83,6 +85,7 @@ public class SalesLeadServiceImpl extends ServiceImpl<SalesLeadMapper, SalesLead
         || !StringUtils.hasText(dto.getCompanyName())) {
       throw new BaseException(ErrorCode.PARAM_EMPTY, "线索姓名与公司名称不能为空");
     }
+    assertEditableStatus(dto.getStatus());
     Long operatorId = BaseUnit.getCurrentId();
     SalesLeadEntity entity = new SalesLeadEntity();
     BeanUtils.copyProperties(dto, entity);
@@ -98,18 +101,20 @@ public class SalesLeadServiceImpl extends ServiceImpl<SalesLeadMapper, SalesLead
   @Override
   @Privacy
   public SalesLeadVO getDetail(Long id) {
-    return SalesLeadAssembler.toView(requireLead(id), userMapper);
+    return SalesLeadAssembler.toView(requireLead(getById(id)), userMapper);
   }
 
   @Override
+  @Transactional(rollbackFor = Exception.class)
   public boolean update(SalesLeadDTO dto) {
     if (dto == null || dto.getId() == null) {
       throw new BaseException(ErrorCode.PARAM_EMPTY, "线索 ID 不能为空");
     }
-    SalesLeadEntity existing = requireLead(dto.getId());
-    if (existing.getStatus() != null && existing.getStatus() == STATUS_CONVERTED) {
+    SalesLeadEntity existing = requireLead(salesLeadMapper.selectByIdForUpdate(dto.getId()));
+    if (isConverted(existing.getStatus())) {
       throw new BaseException(ErrorCode.PARAM_FORMAT_ERROR, "已转化线索不可修改");
     }
+    assertEditableStatus(dto.getStatus());
     SalesLeadEntity entity = new SalesLeadEntity();
     BeanUtils.copyProperties(dto, entity);
     entity.setIsDeleted(null);
@@ -117,9 +122,10 @@ public class SalesLeadServiceImpl extends ServiceImpl<SalesLeadMapper, SalesLead
   }
 
   @Override
+  @Transactional(rollbackFor = Exception.class)
   public boolean deleteById(Long id) {
-    SalesLeadEntity existing = requireLead(id);
-    if (existing.getStatus() != null && existing.getStatus() == STATUS_CONVERTED) {
+    SalesLeadEntity existing = requireLead(salesLeadMapper.selectByIdForUpdate(id));
+    if (isConverted(existing.getStatus())) {
       throw new BaseException(ErrorCode.PARAM_FORMAT_ERROR, "已转化线索不可删除");
     }
     SalesLeadEntity update = new SalesLeadEntity();
@@ -129,9 +135,10 @@ public class SalesLeadServiceImpl extends ServiceImpl<SalesLeadMapper, SalesLead
   }
 
   @Override
+  @Transactional(rollbackFor = Exception.class)
   public boolean closeInvalid(Long id) {
-    SalesLeadEntity existing = requireLead(id);
-    if (existing.getStatus() != null && existing.getStatus() == STATUS_CONVERTED) {
+    SalesLeadEntity existing = requireLead(salesLeadMapper.selectByIdForUpdate(id));
+    if (isConverted(existing.getStatus())) {
       throw new BaseException(ErrorCode.PARAM_FORMAT_ERROR, "已转化线索不可关闭为无效");
     }
     SalesLeadEntity update = new SalesLeadEntity();
@@ -174,64 +181,103 @@ public class SalesLeadServiceImpl extends ServiceImpl<SalesLeadMapper, SalesLead
     if (dto == null || dto.getLeadId() == null) {
       throw new BaseException(ErrorCode.PARAM_EMPTY, "待转化线索 ID 不能为空");
     }
-    SalesLeadEntity lead = requireLead(dto.getLeadId());
-    assertConvertible(lead);
     Long operatorId = BaseUnit.getCurrentId();
+    SalesLeadEntity lead = requireLead(salesLeadMapper.selectByIdForUpdate(dto.getLeadId()));
+    return isConverted(lead.getStatus())
+        ? existingConversion(lead)
+        : createConversion(dto, lead, operatorId);
+  }
+
+  private LeadConvertVO createConversion(
+      LeadConvertDTO dto, SalesLeadEntity lead, Long operatorId) {
+    if (Integer.valueOf(STATUS_INVALID).equals(lead.getStatus())) {
+      throw new BaseException(ErrorCode.PARAM_FORMAT_ERROR, "已关闭无效线索不可转化");
+    }
+    assertNoPriorConversion(lead);
 
     CustomerCompanyEntity company = SalesLeadAssembler.buildCompany(lead, operatorId);
-    customerCompanyMapper.insert(company);
+    int companiesWritten = customerCompanyMapper.insert(company);
+    Long companyId = requireInsertId(companiesWritten, company.getId(), "客户公司");
 
-    CustomerContactEntity contact =
-        SalesLeadAssembler.buildContact(lead, operatorId, company.getId());
-    customerContactMapper.insert(contact);
+    CustomerContactEntity contact = SalesLeadAssembler.buildContact(lead, operatorId, companyId);
+    int contactsWritten = customerContactMapper.insert(contact);
+    Long contactId = requireInsertId(contactsWritten, contact.getId(), "联系人");
 
-    SalesOpportunityEntity opportunity = null;
+    Long opportunityId = null;
     if (Boolean.TRUE.equals(dto.getCreateOpportunity())) {
-      opportunity =
-          SalesLeadAssembler.buildOpportunity(
-              dto, lead, operatorId, company.getId(), contact.getId());
-      salesOpportunityMapper.insert(opportunity);
+      SalesOpportunityEntity opportunity =
+          SalesLeadAssembler.buildOpportunity(dto, lead, operatorId, companyId, contactId);
+      int opportunitiesWritten = salesOpportunityMapper.insert(opportunity);
+      opportunityId = requireInsertId(opportunitiesWritten, opportunity.getId(), "销售机会");
     }
 
-    markConverted(lead, company, contact, opportunity);
-    LeadConvertVO vo = result(company, contact, opportunity);
-    scheduleVectorSync(company.getId(), opportunity == null ? null : opportunity.getId());
-    return vo;
+    LeadConvertVO result = conversionResult(companyId, contactId, opportunityId);
+    markConverted(lead.getId(), result);
+    scheduleVectorSync(companyId, opportunityId);
+    return result;
   }
 
-  /** 校验线索可转化：已转化/已关闭无效均不可转化。 */
-  private void assertConvertible(SalesLeadEntity lead) {
-    if (lead.getStatus() != null
-        && (lead.getStatus() == STATUS_CONVERTED || lead.getStatus() == STATUS_INVALID)) {
-      throw new BaseException(ErrorCode.PARAM_FORMAT_ERROR, "该线索状态不可转化（已转化或已关闭无效）");
+  private static boolean isConverted(Integer status) {
+    return Integer.valueOf(STATUS_CONVERTED).equals(status);
+  }
+
+  private static void assertEditableStatus(Integer status) {
+    if (isConverted(status)) {
+      throw new BaseException(ErrorCode.PARAM_FORMAT_ERROR, "请通过一键转化生成已转化线索");
     }
   }
 
-  /** 回填线索转化状态与关联 ID。 */
-  private void markConverted(
-      SalesLeadEntity lead,
-      CustomerCompanyEntity company,
-      CustomerContactEntity contact,
-      SalesOpportunityEntity opportunity) {
+  private static LeadConvertVO existingConversion(SalesLeadEntity lead) {
+    RoleAO role = BaseUnit.getCurrentRole();
+    if (!Long.valueOf(1L).equals(role.getRoleId())
+        && !role.hasPermission(PermissionOperates.CUSTOMER_VIEW_COMPANY)) {
+      throw new BaseException(ErrorCode.PERMISSION_DENIED);
+    }
+    if (lead.getConvertedCompanyId() == null || lead.getConvertedContactId() == null) {
+      throw new BaseException(ErrorCode.PARAM_FORMAT_ERROR, "已转化线索缺少转化关联记录");
+    }
+    return conversionResult(
+        lead.getConvertedCompanyId(),
+        lead.getConvertedContactId(),
+        lead.getConvertedOpportunityId());
+  }
+
+  private static void assertNoPriorConversion(SalesLeadEntity lead) {
+    if (lead.getConvertedCompanyId() != null
+        || lead.getConvertedContactId() != null
+        || lead.getConvertedOpportunityId() != null
+        || lead.getConvertedTime() != null) {
+      throw new BaseException(ErrorCode.PARAM_FORMAT_ERROR, "当前线索状态不可转化");
+    }
+  }
+
+  private static Long requireInsertId(int rowsWritten, Long id, String recordName) {
+    if (rowsWritten != 1 || id == null) {
+      throw new BaseException(ErrorCode.UPDATE_FAILED, "线索转化未能创建" + recordName);
+    }
+    return id;
+  }
+
+  /** 回填线索转化状态与关联 ID，失败时回滚已插入的数据。 */
+  private void markConverted(Long leadId, LeadConvertVO result) {
     SalesLeadEntity update = new SalesLeadEntity();
-    update.setId(lead.getId());
+    update.setId(leadId);
     update.setStatus(STATUS_CONVERTED);
-    update.setConvertedCompanyId(company.getId());
-    update.setConvertedContactId(contact.getId());
-    update.setConvertedOpportunityId(opportunity == null ? null : opportunity.getId());
+    update.setConvertedCompanyId(result.getCompanyId());
+    update.setConvertedContactId(result.getContactId());
+    update.setConvertedOpportunityId(result.getOpportunityId());
     update.setConvertedTime(LocalDateTime.now());
-    updateById(update);
+    if (salesLeadMapper.updateById(update) != 1) {
+      throw new BaseException(ErrorCode.UPDATE_FAILED, "线索转化状态回填失败");
+    }
   }
 
-  /** 组装转化结果 VO。 */
-  private LeadConvertVO result(
-      CustomerCompanyEntity company,
-      CustomerContactEntity contact,
-      SalesOpportunityEntity opportunity) {
+  private static LeadConvertVO conversionResult(
+      Long companyId, Long contactId, Long opportunityId) {
     LeadConvertVO vo = new LeadConvertVO();
-    vo.setCompanyId(company.getId());
-    vo.setContactId(contact.getId());
-    vo.setOpportunityId(opportunity == null ? null : opportunity.getId());
+    vo.setCompanyId(companyId);
+    vo.setContactId(contactId);
+    vo.setOpportunityId(opportunityId);
     return vo;
   }
 
@@ -265,35 +311,28 @@ public class SalesLeadServiceImpl extends ServiceImpl<SalesLeadMapper, SalesLead
 
   /** 组合查询条件。 */
   private void applyFilters(LambdaQueryWrapper<SalesLeadEntity> wrapper, SalesLeadQueryDTO query) {
-    if (StringUtils.hasText(query.getName())) {
-      wrapper.like(SalesLeadEntity::getName, query.getName());
-    }
-    if (StringUtils.hasText(query.getCompanyName())) {
-      wrapper.like(SalesLeadEntity::getCompanyName, query.getCompanyName());
-    }
-    if (StringUtils.hasText(query.getPhone())) {
-      wrapper.like(SalesLeadEntity::getPhone, query.getPhone());
-    }
-    if (StringUtils.hasText(query.getSource())) {
-      wrapper.eq(SalesLeadEntity::getSource, query.getSource());
-    }
-    if (query.getStatus() != null) {
-      wrapper.eq(SalesLeadEntity::getStatus, query.getStatus());
-    }
-    if (query.getOwnerId() != null) {
-      wrapper.eq(SalesLeadEntity::getOwnerId, query.getOwnerId());
-    }
-    if (query.getMinCreateTime() != null) {
-      wrapper.ge(SalesLeadEntity::getCreateTime, query.getMinCreateTime());
-    }
-    if (query.getMaxCreateTime() != null) {
-      wrapper.le(SalesLeadEntity::getCreateTime, query.getMaxCreateTime());
-    }
+    wrapper
+        .like(StringUtils.hasText(query.getName()), SalesLeadEntity::getName, query.getName())
+        .like(
+            StringUtils.hasText(query.getCompanyName()),
+            SalesLeadEntity::getCompanyName,
+            query.getCompanyName())
+        .like(StringUtils.hasText(query.getPhone()), SalesLeadEntity::getPhone, query.getPhone())
+        .eq(StringUtils.hasText(query.getSource()), SalesLeadEntity::getSource, query.getSource())
+        .eq(query.getStatus() != null, SalesLeadEntity::getStatus, query.getStatus())
+        .eq(query.getOwnerId() != null, SalesLeadEntity::getOwnerId, query.getOwnerId())
+        .ge(
+            query.getMinCreateTime() != null,
+            SalesLeadEntity::getCreateTime,
+            query.getMinCreateTime())
+        .le(
+            query.getMaxCreateTime() != null,
+            SalesLeadEntity::getCreateTime,
+            query.getMaxCreateTime());
   }
 
   /** 查询线索并按需抛出不存在异常（ID_NOT_EXISTS 参数化取值 "线索不存在"）。 */
-  private SalesLeadEntity requireLead(Long id) {
-    SalesLeadEntity entity = getById(id);
+  private static SalesLeadEntity requireLead(SalesLeadEntity entity) {
     if (entity == null || (entity.getIsDeleted() != null && entity.getIsDeleted() == 1)) {
       throw new BaseException(ErrorCode.ID_NOT_EXISTS, "线索不存在");
     }

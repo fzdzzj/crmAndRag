@@ -92,11 +92,16 @@ final class PendingActionPayloadSupport {
 
   /** 组装确认结果（执行结果 + 新创建实体引用） */
   static AiConfirmResultVO toConfirmResult(
-      String result, List<AiReferenceCollector.Reference> references) {
+      String status, String result, List<AiReferenceCollector.Reference> references) {
     AiConfirmResultVO vo = new AiConfirmResultVO();
-
+    vo.setStatus(status);
     vo.setResult(result);
+    vo.setReferences(toReferenceItems(references));
+    return vo;
+  }
 
+  static List<AiConfirmResultVO.ReferenceItem> toReferenceItems(
+      List<AiReferenceCollector.Reference> references) {
     List<AiConfirmResultVO.ReferenceItem> items = new ArrayList<>();
 
     if (references != null) {
@@ -114,9 +119,7 @@ final class PendingActionPayloadSupport {
         items.add(item);
       }
     }
-    vo.setReferences(items);
-
-    return vo;
+    return items;
   }
 
   static AiPendingActionVO toVO(AiPendingActionEntity entity) {

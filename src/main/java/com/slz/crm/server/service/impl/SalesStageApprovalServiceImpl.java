@@ -8,6 +8,7 @@ import com.slz.crm.common.enumeration.ErrorCode;
 import com.slz.crm.common.enumeration.ModelName;
 import com.slz.crm.common.exiception.BaseException;
 import com.slz.crm.common.untils.BaseUnit;
+import com.slz.crm.knowledge.ingestion.SalesOpportunityIngestionService;
 import com.slz.crm.pojo.dto.SalesStageApprovalDTO;
 import com.slz.crm.pojo.entity.SalesOpportunityEntity;
 import com.slz.crm.pojo.entity.SalesStageApprovalEntity;
@@ -23,9 +24,11 @@ import com.slz.crm.server.service.SalesStageApprovalService;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,6 +44,12 @@ public class SalesStageApprovalServiceImpl
   @Autowired private SalesOpportunityMapper salesOpportunityMapper;
 
   @Autowired private AssistRequestService assistRequestService;
+
+  @Autowired private SalesOpportunityIngestionService salesOpportunityIngestionService;
+
+  @Autowired
+  @Qualifier("embeddingTaskExecutor")
+  private Executor embeddingTaskExecutor;
 
   @Override
   @Transactional(rollbackFor = Exception.class)
@@ -275,46 +284,60 @@ public class SalesStageApprovalServiceImpl
     if (!Objects.equals(oldEntity.getApprovalStatus(), 0) || !isApprovalTriggered(oldEntity)) {
       throw new BaseException(ErrorCode.PARAM_FORMAT_ERROR, "只有待审批记录可以处理");
     }
-    SalesStageApprovalEntity entity = new SalesStageApprovalEntity();
-    BeanUtils.copyProperties(dto, entity);
-    entity.setApprovalTime(LocalDateTime.now());
-    entity.setApproverId(BaseUnit.getCurrentId());
+    Integer status = dto.getApprovalStatus().getFirst();
+    boolean approved = Objects.equals(status, 1);
+    if (approved) {
+      applyApprovedStageChange(oldEntity);
+    }
 
-    entity.setApprovalStatus(dto.getApprovalStatus().getFirst());
-    applyApprovedStageChange(entity);
+    SalesStageApprovalEntity entity = new SalesStageApprovalEntity();
+    entity.setId(oldEntity.getId());
+    entity.setVersion(oldEntity.getVersion());
+    entity.setApprovalStatus(status);
+    entity.setApprovalOpinion(dto.getApprovalOpinion());
+    entity.setApplyTime(dto.getApplyTime());
+    entity.setApprovalTime(LocalDateTime.now());
 
     if (baseMapper.updateById(entity) <= 0) {
-      throw new BaseException(ErrorCode.UPDATE_FAILED, "审批状态更新失败");
+      throw new BaseException(ErrorCode.UPDATE_FAILED, "审批记录已变化，请刷新后重试");
     }
     // 同意、拒绝或退回修改均意味着本轮审批结束，不能留下可继续处理的协助待办。
     assistRequestService.cancelPendingByRecord(
         ModelName.SALES_STAGE_APPROVAL, oldEntity.getId(), "所属销售阶段审批已结束，待协助申请自动取消");
+    if (approved) {
+      scheduleSemanticSync(oldEntity.getOpportunityId());
+    }
     return true;
   }
 
-  /**
-   * 审批同意时推进销售机会阶段（拆自 updateById，行为等价）。
-   *
-   * @param entity 审批更新实体
-   */
-  private void applyApprovedStageChange(SalesStageApprovalEntity entity) {
-    if (entity.getApprovalStatus() != 1) {
-      return;
-    }
-    SalesStageApprovalEntity salesStageApprovalEntity = baseMapper.selectById(entity.getId());
-    if (salesStageApprovalEntity == null) {
-      throw new BaseException(ErrorCode.SALES_STAGE_APPROVAL_NOT_EXISTS);
-    }
-    // 如果是同意，更新销售机会的阶段
-    SalesOpportunityEntity opportunityEntity =
-        salesOpportunityMapper.selectById(salesStageApprovalEntity.getOpportunityId());
-
-    if (opportunityEntity == null) {
-      throw new BaseException(ErrorCode.OPPORTUNITY_NOT_EXISTS);
+  private void applyApprovedStageChange(SalesStageApprovalEntity approval) {
+    Integer currentStage = approval.getCurrentStage();
+    Integer targetStage = approval.getTargetStage();
+    if (currentStage == null
+        || !SalesStageApprovalSupport.isValidStageTransition(currentStage, targetStage)) {
+      throw new BaseException(ErrorCode.OPPORTUNITY_MUST_BE_CLOSED, "审批申请的销售阶段流转无效");
     }
 
-    opportunityEntity.setStage(salesStageApprovalEntity.getTargetStage());
-    salesOpportunityMapper.updateById(opportunityEntity);
+    Long opportunityId = approval.getOpportunityId();
+    if (salesOpportunityMapper.advanceStage(opportunityId, currentStage, targetStage) <= 0) {
+      SalesOpportunityEntity opportunity =
+          salesOpportunityMapper.selectByIdForUpdate(opportunityId);
+      if (opportunity == null || Boolean.TRUE.equals(opportunity.getIsDeleted())) {
+        throw new BaseException(ErrorCode.OPPORTUNITY_NOT_EXISTS);
+      }
+      throw new BaseException(ErrorCode.UPDATE_FAILED, "商机阶段已变化，请刷新后处理审批");
+    }
+  }
+
+  private void scheduleSemanticSync(Long opportunityId) {
+    SalesOpportunitySemanticHookSupport.runAfterCommitAsync(
+        "审批推进商机",
+        embeddingTaskExecutor,
+        () ->
+            SalesOpportunitySemanticHookSupport.reingestById(
+                opportunityId,
+                salesOpportunityIngestionService,
+                salesOpportunityMapper::selectById));
   }
 
   @Override

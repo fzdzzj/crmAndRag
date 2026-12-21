@@ -41,8 +41,7 @@ import org.springframework.stereotype.Service;
  * ownerUserId=本人；DEPT ownerDeptId=本部门；DEPT_AND_CHILD 子树逐 deptId union；TAGE 补充召回对
  * TAGE/DEPT/DEPT_AND_CHILD 档恒开、共享补充召回对全部非 ALL 档恒开（{@link BusinessRetrievalScopeSupport}）。
  *
- * <p>五实体档位互相独立（各查一次 getHighestDataScopeLevel）：任一实体 NONE 不影响其他实体；五实体皆 NONE 零外发空返回。 SELF/TAGE
- * 档召回结果合并前经档位复核（纵深防御，见协作类），filter 语义漂移时不致越权放大。
+ * <p>五实体档位互相独立，五实体皆 NONE 时空返回。候选进入上下文前按实体分别校验向量命中的范围，并批量查询当前可读的 CRM 记录。
  *
  * <p>安全红线：无权业务数据绝不出现在检索结果；检索链路任何异常按空返回降级，不阻断 AiChat 主答。
  */
@@ -158,6 +157,7 @@ public class BusinessRetrievalService implements BusinessRetrievalPort {
   private final SysDeptMapper sysDeptMapper;
 
   private final UserMapper userMapper;
+  private final BusinessRetrievalRowAccess rowAccess;
 
   @Override
   @SuppressWarnings("PMD.AvoidCatchingGenericException")
@@ -197,7 +197,7 @@ public class BusinessRetrievalService implements BusinessRetrievalPort {
 
   /** 档位协作类（无状态，逐次构造；dataScopeService 由本类持有）。 */
   private BusinessRetrievalScopeSupport scopeSupport() {
-    return new BusinessRetrievalScopeSupport(dataScopeService);
+    return new BusinessRetrievalScopeSupport(dataScopeService, rowAccess);
   }
 
   /**
@@ -219,7 +219,7 @@ public class BusinessRetrievalService implements BusinessRetrievalPort {
                 support.resolveLevel(user, SALES_OPPORTUNITY_RESOURCE_TYPE),
             CONTRACT_RESOURCE_TYPE, support.resolveLevel(user, CONTRACT_RESOURCE_TYPE),
             CONTACT_TASK_RESOURCE_TYPE, support.resolveLevel(user, CONTACT_TASK_RESOURCE_TYPE));
-    List<VectorSearchHit> hits = new ArrayList<>();
+    Map<String, List<VectorSearchHit>> candidates = new LinkedHashMap<>();
     boolean anyScope = false;
     for (DataScopeLevel level : levels.values()) {
       anyScope = anyScope || support.isScoped(level);
@@ -229,12 +229,17 @@ public class BusinessRetrievalService implements BusinessRetrievalPort {
       for (RetrievalEntity entity : ENTITIES) {
         DataScopeLevel level = levels.get(entity.resourceType());
         if (support.isScoped(level)) {
-          hits.addAll(searchEntity(query, user, entity, level, vector));
+          List<VectorSearchHit> hits = searchEntity(query, user, entity, level, vector);
+          List<VectorSearchHit> scoped =
+              support.validateCandidates(
+                  hits, user, entity.payloadEntityType(), entity.resourceType(), level);
+          if (!scoped.isEmpty()) {
+            candidates.put(entity.resourceType(), scoped);
+          }
         }
       }
     }
-    // 档位复核（纵深防御）：SELF/TAGE 档按落库 payload 复判归属，向量库 filter 语义漂移时不致越权放大
-    return dedupeSortTruncate(support.applyPostFilter(hits, user, levels), query.topK());
+    return dedupeSortTruncate(support.filterLiveRows(candidates, user), query.topK());
   }
 
   /** 单实体权限闸检索：主检索按档位 filter + TAGE/共享补充召回 union。 */

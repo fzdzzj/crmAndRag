@@ -59,6 +59,12 @@ public class ContactTaskServiceImpl extends ServiceImpl<ContactTaskMapper, Conta
   @Override
   @Transactional(rollbackFor = Exception.class)
   public Boolean create(ContactTaskDTO contactTaskDTO) {
+    return createAndGetId(contactTaskDTO) != null;
+  }
+
+  @Override
+  @Transactional(rollbackFor = Exception.class)
+  public Long createAndGetId(ContactTaskDTO contactTaskDTO) {
     if (contactTaskDTO == null || contactTaskDTO.getTaskTitle() == null) {
       throw new BaseException(ErrorCode.PARAM_FORMAT_ERROR);
     }
@@ -111,7 +117,7 @@ public class ContactTaskServiceImpl extends ServiceImpl<ContactTaskMapper, Conta
           contactTaskEntity.getId(),
           super::getById);
     }
-    return saved;
+    return saved ? contactTaskEntity.getId() : null;
   }
 
   @Override
