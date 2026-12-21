@@ -979,7 +979,7 @@
         "anchor" : "ui-permission-coverage-v1",
         "path" : "docs/ui-permission-coverage-v1.json",
         "exists" : true,
-        "sha256" : "01f8ef3660972330f735d1f7728fd496719d98e725f3f33459e4400b53c247bd",
+        "sha256" : "f69223b1dec3cc083f4958e77d46e6abbd141dd9c31d28ed663c5132957fdf39",
         "classificationFrozen" : false,
         "classificationFields" : [ ],
         "rowCount" : 0,
