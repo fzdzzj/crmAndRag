@@ -166,6 +166,8 @@ import { useAiChat, type ChatMessage } from '@/hooks/useAiChat';
 import { useAiSessions, useCreateAiSession, useDeleteAiSession, useAiSessionMessages } from '@/hooks/useAiSession';
 import { useAiAction } from '@/hooks/useAiAction';
 import { showErrorToast } from '@/utils/error-toast';
+import { assistTaskHash, businessSourceJumpTarget } from '@/utils/businessSourceJump';
+import { requestContactTaskOpen } from '@/utils/contactTaskDeepLink';
 import { axiosInstance } from '@/api/apiClient';
 import ErrorFeedbackButton from '@/components/ai/ErrorFeedbackButton.vue';
 import KnowledgeDocumentDrawer from '@/components/ai/KnowledgeDocumentDrawer.vue';
@@ -583,24 +585,17 @@ function jumpToBusiness(type: string, id: string) {
     antdMessage.warning('无效业务来源（无ID）');
     return;
   }
-  if (type === 'CUSTOMER') {
-    void router.push({ path: '/client/list', query: { 'filters.id': id } });
-    return;
-  }
-  if (type === 'SALES_OPPORTUNITY') {
-    void router.push(`/sale/detail/${id}`);
-    return;
-  }
-  if (type === 'CONTRACT') {
-    void router.push(`/sale/contract-details/${id}`);
-    return;
-  }
-  if (type === 'BUSINESS_ACTIVITY') {
-    void router.push(`/contact/activity?query=${encodeURIComponent(id)}`);
-    return;
-  }
   if (type === 'CONTACT_TASK') {
-    void router.push({ path: '/contact/task', query: { id } });
+    // 对齐任务页既有深链接 #assist-task-<id>；同任务重复点击时用请求信号重新打开。
+    const current = router.currentRoute?.value;
+    if (current?.path === '/contact/task' && current?.hash === assistTaskHash(id)) {
+      requestContactTaskOpen(id);
+      return;
+    }
+  }
+  const target = businessSourceJumpTarget(type, id);
+  if (target) {
+    void router.push(target);
     return;
   }
   antdMessage.warning(`未知业务来源类型: ${type}`);

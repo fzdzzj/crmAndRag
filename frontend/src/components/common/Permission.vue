@@ -5,6 +5,7 @@ import type { PermissionNameArray } from '@/types/permission';
 import type { EndpointKey } from '@/types/endpointPermission.gen';
 import { extractPermissionNames } from '@/types/permission';
 import { permissionOfEndpoint } from '@/utils/endpointPermission';
+import { hasPermissionName } from '@/utils/permissionNameMatch';
 
 interface Props {
   /**
@@ -25,15 +26,15 @@ const props = defineProps<Props>();
 const { data: userPermissions } = useQueryMyPermissions();
 
 const hasPermission = computed(() => {
+  const userPermissionNames = extractPermissionNames(userPermissions.value);
   if (props.endpoint) {
     const permission = permissionOfEndpoint(props.endpoint);
     if (permission === undefined) return false;
     if (permission === null) return true;
-    return extractPermissionNames(userPermissions.value).includes(permission);
+    return hasPermissionName(userPermissionNames, permission);
   }
   if (!props.allow || props.allow.length === 0) return false;
-  const userPermissionNames = extractPermissionNames(userPermissions.value);
-  return props.allow.some((name) => userPermissionNames.includes(name));
+  return props.allow.some((name) => hasPermissionName(userPermissionNames, name));
 });
 </script>
 

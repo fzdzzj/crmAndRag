@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type MutationOptions } from '@tanstack/vue-query';
-import { computed, ref } from 'vue';
+import { computed, ref, type Ref } from 'vue';
 import { message } from 'ant-design-vue';
 import apiClient from '@/api/apiClient.ts';
 import {
@@ -8,6 +8,7 @@ import {
   deleteSalesLeadById,
   postSalesLeadQuery,
   postSalesLeadConvert,
+  getSalesLeadById,
   type PostSalesLeadConvertData,
   type SalesLeadDto,
   type SalesLeadQueryDto,
@@ -94,6 +95,18 @@ export function useQuerySalesLead(options?: {
     reset,
     ...query,
   };
+}
+
+/** 线索详情（复用现有 GET /sales/lead/{id}，后端按 CUSTOMER_VIEW_COMPANY(117) 鉴权）。 */
+export function useQuerySalesLeadDetail(id: Ref<number | undefined>) {
+  return useQuery({
+    queryKey: computed(() => [LEAD_QUERY_KEY, 'detail', id.value]),
+    queryFn: () =>
+      getSalesLeadById({ client: apiClient, path: { id: id.value! } }),
+    enabled: computed(() => typeof id.value === 'number' && id.value > 0),
+    select: (res) => res.data?.data,
+    staleTime: 0,
+  });
 }
 
 export function useCreateSalesLead() {

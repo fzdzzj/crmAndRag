@@ -48,7 +48,8 @@ export function createQueryWithURLSearchParamsAsync<
         Object.entries(flat).forEach(([key, value]) => {
           query[key] = JSON.stringify(value) as LocationQueryValueRaw;
         });
-        void router.push({ query });
+        // 保留当前 hash（如任务页深链接 #assist-task-<id>），避免初始化重写 query 时吞掉深链接。
+        void router.push({ query, hash: route.hash });
       },
       {
         immediate: true,

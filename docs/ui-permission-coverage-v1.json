@@ -3,13 +3,13 @@
   "verdict": "COVERAGE-CLOSED",
   "counts": {
     "used": 56,
-    "usedSites": 64,
+    "usedSites": 67,
     "allowOnlySites": 1,
     "registered": 57,
     "contract": 279,
     "contractSecured": 259,
     "contractOpen": 20,
-    "vueFilesScanned": 104
+    "vueFilesScanned": 105
   },
   "diffs": {
     "usedMinusRegistered": [],
@@ -54,6 +54,22 @@
       "keys": [
         "DELETE /invoice/info",
         "DELETE /payment/record"
+      ]
+    },
+    {
+      "file": "src/components/sale/LeadDetailModal.vue",
+      "line": 151,
+      "expression": "'GET /company/custom'",
+      "keys": [
+        "GET /company/custom"
+      ]
+    },
+    {
+      "file": "src/components/sale/LeadDetailModal.vue",
+      "line": 169,
+      "expression": "'GET /contact/search'",
+      "keys": [
+        "GET /contact/search"
       ]
     },
     {
@@ -466,7 +482,7 @@
     },
     {
       "file": "src/pages/(dashboard)/sale/lead.page.vue",
-      "line": 66,
+      "line": 63,
       "expression": "'GET /sales/lead/{id}'",
       "keys": [
         "GET /sales/lead/{id}"
@@ -474,7 +490,15 @@
     },
     {
       "file": "src/pages/(dashboard)/sale/lead.page.vue",
-      "line": 74,
+      "line": 82,
+      "expression": "'GET /sales/lead/{id}'",
+      "keys": [
+        "GET /sales/lead/{id}"
+      ]
+    },
+    {
+      "file": "src/pages/(dashboard)/sale/lead.page.vue",
+      "line": 90,
       "expression": "'PUT /sales/lead'",
       "keys": [
         "PUT /sales/lead"
@@ -482,7 +506,7 @@
     },
     {
       "file": "src/pages/(dashboard)/sale/lead.page.vue",
-      "line": 84,
+      "line": 100,
       "expression": "'PUT /sales/lead'",
       "keys": [
         "PUT /sales/lead"
@@ -490,7 +514,7 @@
     },
     {
       "file": "src/pages/(dashboard)/sale/lead.page.vue",
-      "line": 94,
+      "line": 110,
       "expression": "'POST /sales/lead/convert'",
       "keys": [
         "POST /sales/lead/convert"
@@ -498,7 +522,7 @@
     },
     {
       "file": "src/pages/(dashboard)/sale/lead.page.vue",
-      "line": 102,
+      "line": 118,
       "expression": "'DELETE /sales/lead/{id}'",
       "keys": [
         "DELETE /sales/lead/{id}"
@@ -574,7 +598,7 @@
       "src/pages/(dashboard)/privilege/role.page.vue:57"
     ],
     "DELETE /sales/lead/{id}": [
-      "src/pages/(dashboard)/sale/lead.page.vue:102"
+      "src/pages/(dashboard)/sale/lead.page.vue:118"
     ],
     "DELETE /sales/{id}": [
       "src/pages/(dashboard)/sale/list.page.vue:68"
@@ -583,6 +607,7 @@
       "src/pages/(dashboard)/contact/activity.page.vue:44"
     ],
     "GET /company/custom": [
+      "src/components/sale/LeadDetailModal.vue:151",
       "src/pages/(dashboard)/client/list.page.vue:155",
       "src/pages/(dashboard)/client/list.page.vue:214",
       "src/pages/(dashboard)/client/list.page.vue:85"
@@ -594,6 +619,7 @@
       "src/pages/(dashboard)/client/contacts.page.vue:58"
     ],
     "GET /contact/search": [
+      "src/components/sale/LeadDetailModal.vue:169",
       "src/pages/(dashboard)/client/contacts.page.vue:102"
     ],
     "GET /contactTask/{id}": [
@@ -612,7 +638,8 @@
       "src/pages/(dashboard)/privilege/role.page.vue:41"
     ],
     "GET /sales/lead/{id}": [
-      "src/pages/(dashboard)/sale/lead.page.vue:66"
+      "src/pages/(dashboard)/sale/lead.page.vue:63",
+      "src/pages/(dashboard)/sale/lead.page.vue:82"
     ],
     "POST /business/activity": [
       "src/pages/(dashboard)/contact/activity.page.vue:36"
@@ -671,7 +698,7 @@
       "src/pages/(dashboard)/sale/lead.page.vue:50"
     ],
     "POST /sales/lead/convert": [
-      "src/pages/(dashboard)/sale/lead.page.vue:94"
+      "src/pages/(dashboard)/sale/lead.page.vue:110"
     ],
     "POST /sales/stage/approval": [
       "src/pages/(dashboard)/sale/list.page.vue:54"
@@ -722,8 +749,8 @@
       "src/pages/(dashboard)/sale/list.page.vue:46"
     ],
     "PUT /sales/lead": [
-      "src/pages/(dashboard)/sale/lead.page.vue:74",
-      "src/pages/(dashboard)/sale/lead.page.vue:84"
+      "src/pages/(dashboard)/sale/lead.page.vue:100",
+      "src/pages/(dashboard)/sale/lead.page.vue:90"
     ]
   },
   "registered": {
