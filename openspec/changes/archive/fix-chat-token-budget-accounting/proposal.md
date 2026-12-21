@@ -2,7 +2,7 @@
 
 <!-- id: fix-chat-token-budget-accounting -->
 <!-- tier: B -->
-<!-- status: in-progress -->
+<!-- status: archived -->
 
 ## 背景
 

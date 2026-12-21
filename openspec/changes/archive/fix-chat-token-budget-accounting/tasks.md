@@ -9,5 +9,5 @@
       补勾依据：同一修复日志含 `TokenBudgetServiceTest`、`TokenUsageRecorderImplTest` 与 PMD 检查的成功结果。复跑 `mvn -o -B -ntp -Dtest=TokenBudgetServiceTest,AiChatResumeSupportBudgetGateTest,TokenUsageRecorderImplTest test pmd:check`。
 - [x] 3. 运行聚合门禁并记录可复现证据。
       补勾依据：在聚合候选 `9a384cd4` 运行 `bash scripts/merge-gate.sh --with-verify`，退出码 0，11 个子门禁通过。权威树 `target/crm-agent-candidate-full-gate.log` SHA-256 `d63c32b805dbdcc2c28700f97b6378004b1b241b452708fe8da6fb1c80d9886d`。
-- [ ] 4. 完成 B 档复核与合并授权。
-      复核留痕：协作树 `work/handoff-fix-chat-token-budget-accounting-b-review.md` 裁决 GO，报告 SHA-256 `c1cec182bd5692141339e56a968761f97a135530496af44a8578644956b4f0e8`。在 `9a384cd4` 独立执行 `mvn -o -B -ntp -Dtest=TokenBudgetServiceTest,AiChatResumeSupportBudgetGateTest,TokenUsageRecorderImplTest test`，16 条通过，权威树 `target/review-budget-targeted.log` SHA-256 `f1493b20f030fc23edd16d7ce867040e45284d94fa5bf42b77a90dc22e2c8f76`。合入授权待 Owner 确认。
+- [x] 4. 完成 B 档复核与合并授权。
+      补勾依据：协作树 `work/handoff-fix-chat-token-budget-accounting-b-review.md` 裁决 GO，报告 SHA-256 `c1cec182bd5692141339e56a968761f97a135530496af44a8578644956b4f0e8`。在 `9a384cd4` 独立执行 `mvn -o -B -ntp -Dtest=TokenBudgetServiceTest,AiChatResumeSupportBudgetGateTest,TokenUsageRecorderImplTest test`，16 条通过，权威树 `target/review-budget-targeted.log` SHA-256 `f1493b20f030fc23edd16d7ce867040e45284d94fa5bf42b77a90dc22e2c8f76`。Owner 回复「ok」授权本地合入。运行 `git show -s --format=%P 95027138` 可核对合入节点 `95027138b21c25851be811bb9d37ffeaa7641669` 的双亲 `cbe634a456da5b5ed089498a62fbd6afdb1a5b82` 和 `c9548215879355717085c66102fe0f352cfc1ecc`。

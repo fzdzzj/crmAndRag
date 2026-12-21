@@ -2,7 +2,7 @@
 
 <!-- id: verify-opportunity-assistant-action-receipts -->
 <!-- tier: A -->
-<!-- status: in-progress -->
+<!-- status: archived -->
 
 ## 背景
 

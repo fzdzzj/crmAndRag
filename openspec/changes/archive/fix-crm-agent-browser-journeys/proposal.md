@@ -2,7 +2,7 @@
 
 <!-- id: fix-crm-agent-browser-journeys -->
 <!-- tier: A -->
-<!-- status: in-progress -->
+<!-- status: archived -->
 
 ## 背景
 

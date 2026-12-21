@@ -2,7 +2,7 @@
 
 <!-- id: fix-business-retrieval-current-scope -->
 <!-- tier: A -->
-<!-- status: in-progress -->
+<!-- status: archived -->
 
 ## 证据
 

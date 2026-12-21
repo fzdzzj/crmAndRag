@@ -2,7 +2,7 @@
 
 <!-- id: fix-crm-sales-flow-consistency -->
 <!-- tier: A -->
-<!-- status: in-progress -->
+<!-- status: archived -->
 
 ## 背景
 
