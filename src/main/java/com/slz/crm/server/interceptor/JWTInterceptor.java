@@ -1,9 +1,12 @@
 package com.slz.crm.server.interceptor;
 
+import com.slz.crm.common.enumeration.DataScopeLevel;
 import com.slz.crm.common.enumeration.ErrorCode;
 import com.slz.crm.common.exiception.BaseException;
 import com.slz.crm.common.untils.BaseUnit;
 import com.slz.crm.common.untils.JwtUntil;
+import com.slz.crm.platform.contract.UserContext;
+import com.slz.crm.platform.contract.UserContextHolder;
 import com.slz.crm.pojo.ao.RoleAO;
 import com.slz.crm.pojo.entity.UserEntity;
 import com.slz.crm.server.mapper.UserMapper;
@@ -50,6 +53,18 @@ public class JWTInterceptor implements HandlerInterceptor {
         || (uri != null && uri.startsWith("/public/"));
   }
 
+  /**
+   * 请求线程复用前同时清掉两套身份：JWT 认证写入了契约口径，旧 {@code BaseUnit} 仍被业务代码消费。
+   *
+   * <p>必须在请求结束后清理，不能依赖异步任务里 {@code doStreamChat} 的 finally 清端口线程。
+   */
+  @Override
+  public void afterCompletion(
+      HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
+    BaseUnit.removeCurrentId();
+    UserContextHolder.clear();
+  }
+
   @SuppressWarnings("PMD.AvoidCatchingGenericException") // 鉴权边界：JWT解析+ORM查用户多源，失败统一按TOKEN无效拦截
   private void authenticate(HttpServletRequest request) {
     String token = request.getHeader(jwtProperties.getTokenName());
@@ -74,7 +89,11 @@ public class JWTInterceptor implements HandlerInterceptor {
       RoleAO roleAO = new RoleAO();
       roleAO.setRoleId(user.getRoleId());
       roleAO.setId(userID);
+      roleAO.setDeptId(user.getDeptId());
       BaseUnit.setCurrentRole(roleAO);
+      UserContextHolder.set(
+          new UserContext(
+              userID, user.getRoleId(), user.getDeptId(), DataScopeLevel.NONE, user.getRealName()));
     } catch (BaseException e) {
       throw e;
     } catch (Exception e) {

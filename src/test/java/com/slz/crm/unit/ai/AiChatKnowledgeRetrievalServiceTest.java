@@ -54,6 +54,8 @@ class AiChatKnowledgeRetrievalServiceTest {
 
     assertThat(outcome.context()).isNull();
     assertThat(outcome.sources()).isEmpty();
+    assertThat(outcome.knowledgeStatus())
+        .isEqualTo(AiChatKnowledgeRetrievalService.RetrievalStatus.DISABLED);
     verifyNoInteractions(retrievalPort);
   }
 
@@ -74,6 +76,8 @@ class AiChatKnowledgeRetrievalServiceTest {
     assertThat(captor.getValue().topK()).isEqualTo(RetrievalDefaults.TOP_K);
     assertThat(outcome.context()).contains("片段内容").contains("[编号]");
     assertThat(outcome.sources()).containsExactly(source);
+    assertThat(outcome.knowledgeStatus())
+        .isEqualTo(AiChatKnowledgeRetrievalService.RetrievalStatus.HIT);
   }
 
   /** 任务 4.1 配置生效：rag.retrieval.topK=6 时检索按 6 取数。 */
@@ -120,6 +124,9 @@ class AiChatKnowledgeRetrievalServiceTest {
     assertThat(outcome.context()).contains("未命中知识库片段");
     assertThat(outcome.context()).doesNotContain("未检索到");
     assertThat(outcome.sources()).isEmpty();
+    assertThat(outcome.knowledgeStatus())
+        .isEqualTo(AiChatKnowledgeRetrievalService.RetrievalStatus.MISS);
+    assertThat(outcome.context()).doesNotContain("发生故障");
   }
 
   @Test
@@ -129,8 +136,26 @@ class AiChatKnowledgeRetrievalServiceTest {
     AiChatKnowledgeRetrievalService.RetrievalOutcome outcome =
         service.retrieve("问题", 42L, null, true);
 
-    assertThat(outcome.context()).contains("未命中知识库片段");
     assertThat(outcome.sources()).isEmpty();
+    assertThat(outcome.knowledgeStatus())
+        .isEqualTo(AiChatKnowledgeRetrievalService.RetrievalStatus.FAILED);
+    assertThat(outcome.context()).contains("发生故障").contains("不等于知识库中没有相关规则");
+    assertThat(outcome.context()).doesNotContain("本轮未命中知识库片段");
+  }
+
+  @Test
+  void retrieve_nullOrInconsistentPortResultIsFailureNotNormalMiss() {
+    when(retrievalPort.retrieve(any())).thenReturn(null);
+    assertThat(service.retrieve("问题", 42L, null, true).knowledgeStatus())
+        .isEqualTo(AiChatKnowledgeRetrievalService.RetrievalStatus.FAILED);
+
+    when(retrievalPort.retrieve(any()))
+        .thenReturn(new KnowledgeRetrievalPort.RetrievalResult(" ", List.of(), 1));
+    AiChatKnowledgeRetrievalService.RetrievalOutcome inconsistent =
+        service.retrieve("问题", 42L, null, true);
+    assertThat(inconsistent.knowledgeStatus())
+        .isEqualTo(AiChatKnowledgeRetrievalService.RetrievalStatus.FAILED);
+    assertThat(inconsistent.context()).doesNotContain("本轮未命中知识库片段");
   }
 
   // ===== 任务 3.2：业务检索双源合并与降级链（add-customer-semantic-retrieval） =====

@@ -8,10 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.slz.crm.common.enumeration.DataScopeLevel;
 import com.slz.crm.common.enumeration.ErrorCode;
 import com.slz.crm.common.exiception.BaseException;
 import com.slz.crm.common.untils.BaseUnit;
 import com.slz.crm.common.untils.JwtUntil;
+import com.slz.crm.platform.contract.UserContext;
+import com.slz.crm.platform.contract.UserContextHolder;
 import com.slz.crm.pojo.entity.UserEntity;
 import com.slz.crm.server.interceptor.JWTInterceptor;
 import com.slz.crm.server.mapper.UserMapper;
@@ -57,6 +60,7 @@ class JWTInterceptorTest {
   @AfterEach
   void tearDown() {
     BaseUnit.removeCurrentId();
+    UserContextHolder.clear();
   }
 
   @Test
@@ -122,6 +126,8 @@ class JWTInterceptorTest {
     UserEntity user = new UserEntity();
     user.setId(101L);
     user.setRoleId(3L);
+    user.setDeptId(7L);
+    user.setRealName("测试用户");
     user.setStatus(1);
     when(userMapper.selectById(101L)).thenReturn(user);
 
@@ -135,6 +141,25 @@ class JWTInterceptorTest {
     assertNotNull(BaseUnit.getCurrentRole());
     assertEquals(101L, BaseUnit.getCurrentRole().getId());
     assertEquals(3L, BaseUnit.getCurrentRole().getRoleId());
+    assertEquals(7L, BaseUnit.getCurrentRole().getDeptId());
+    assertEquals(
+        new UserContext(101L, 3L, 7L, DataScopeLevel.NONE, "测试用户"), UserContextHolder.current());
+  }
+
+  @Test
+  @DisplayName("请求结束后同时清理论坛线程与契约身份，避免复用线程串号")
+  void completionShouldClearBothIdentityContexts() throws Exception {
+    BaseUnit.setCurrentRole(new com.slz.crm.pojo.ao.RoleAO());
+    UserContextHolder.set(new UserContext(101L, 3L, 7L, DataScopeLevel.NONE, "测试用户"));
+
+    jwtInterceptor.afterCompletion(
+        new MockHttpServletRequest("GET", "/customer/company"),
+        new MockHttpServletResponse(),
+        dummyHandler(),
+        null);
+
+    assertTrue(BaseUnit.getCurrentRole() == null);
+    assertTrue(UserContextHolder.current() == null);
   }
 
   @Test

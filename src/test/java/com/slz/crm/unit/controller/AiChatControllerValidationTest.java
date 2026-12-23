@@ -33,6 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -145,7 +146,7 @@ class AiChatControllerValidationTest {
 
     AiChatRequestDTO dto = new AiChatRequestDTO();
     dto.setMessage("你好");
-    SseEmitter emitter = controller.streamChat(dto, null);
+    SseEmitter emitter = controller.streamChat(dto, null, new MockHttpServletResponse());
 
     assertThat(emitter.getTimeout()).isEqualTo(45_000L);
   }

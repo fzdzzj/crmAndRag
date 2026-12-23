@@ -33,6 +33,11 @@ public class AiChatKnowledgeRetrievalService {
             【知识库检索】本轮未命中知识库片段。请基于已掌握的信息诚实回答；\
             不要声称引用了知识库来源，也不要输出机械化的空结果提示。""";
 
+  private static final String FAILURE_CONTEXT =
+      """
+            【知识库检索】本轮知识库检索发生故障，暂未能取得可用片段；这不等于知识库中没有相关规则。\
+            请不要声称引用了知识库来源，必要时如实说明本轮未取得知识库依据。""";
+
   private static final String TOP_K_KEY = "rag.retrieval.topK";
   private static final int DEFAULT_TOP_K = RetrievalDefaults.TOP_K;
 
@@ -125,7 +130,9 @@ public class AiChatKnowledgeRetrievalService {
       String base = knowledge.context() == null ? "" : knowledge.context();
       List<SourceReference> sources = new ArrayList<>(knowledge.sources());
       sources.addAll(business.sources());
-      result = new RetrievalOutcome(base + "\n\n" + business.context(), sources);
+      result =
+          new RetrievalOutcome(
+              base + "\n\n" + business.context(), sources, knowledge.knowledgeStatus());
     }
     return result;
   }
@@ -141,27 +148,30 @@ public class AiChatKnowledgeRetrievalService {
       KnowledgeRetrievalPort port =
           retrievalPortProvider == null ? null : retrievalPortProvider.getIfAvailable();
       if (port == null) {
-        log.warn("KnowledgeRetrievalPort 未就绪，按零命中继续生成");
-        result = RetrievalOutcome.miss();
+        log.warn("KnowledgeRetrievalPort 未就绪（检索未执行，属故障不是零命中）");
+        result = RetrievalOutcome.failure();
       } else {
         try {
           KnowledgeRetrievalPort.RetrievalResult retrievalResult =
               port.retrieve(
                   new KnowledgeRetrievalPort.RetrievalQuery(
                       query, userId, List.of(), resolveTopK(), imageVector, null));
-          if (retrievalResult == null
-              || retrievalResult.hitCount() <= 0
-              || retrievalResult.context() == null
-              || retrievalResult.context().isBlank()) {
+          if (retrievalResult == null) {
+            result = RetrievalOutcome.failure();
+          } else if (retrievalResult.hitCount() <= 0) {
             result = RetrievalOutcome.miss();
+          } else if (retrievalResult.context() == null || retrievalResult.context().isBlank()) {
+            result = RetrievalOutcome.failure();
           } else {
             result =
                 new RetrievalOutcome(
-                    toPromptContext(retrievalResult.context()), retrievalResult.sources());
+                    toPromptContext(retrievalResult.context()),
+                    retrievalResult.sources(),
+                    RetrievalStatus.HIT);
           }
         } catch (Exception exception) {
-          log.warn("知识库检索失败，按零命中继续生成", exception);
-          result = RetrievalOutcome.miss();
+          log.warn("知识库检索失败（属故障，不是零命中），按无知识上下文继续生成", exception);
+          result = RetrievalOutcome.failure();
         }
       }
     }
@@ -189,17 +199,39 @@ public class AiChatKnowledgeRetrievalService {
         .formatted(context.trim());
   }
 
-  public record RetrievalOutcome(String context, List<SourceReference> sources) {
+  public enum RetrievalStatus {
+    DISABLED,
+    HIT,
+    MISS,
+    FAILED
+  }
+
+  public record RetrievalOutcome(
+      String context, List<SourceReference> sources, RetrievalStatus knowledgeStatus) {
     public RetrievalOutcome {
       sources = sources == null ? List.of() : List.copyOf(sources);
     }
 
+    /** 兼容旧构造：按是否有片段推断成功命中状态，避免调用方静默丢失新状态。 */
+    public RetrievalOutcome(String context, List<SourceReference> sources) {
+      this(
+          context,
+          sources,
+          sources != null && !sources.isEmpty()
+              ? RetrievalStatus.HIT
+              : context == null ? RetrievalStatus.DISABLED : RetrievalStatus.MISS);
+    }
+
     public static RetrievalOutcome empty() {
-      return new RetrievalOutcome(null, List.of());
+      return new RetrievalOutcome(null, List.of(), RetrievalStatus.DISABLED);
     }
 
     public static RetrievalOutcome miss() {
-      return new RetrievalOutcome(MISS_CONTEXT, List.of());
+      return new RetrievalOutcome(MISS_CONTEXT, List.of(), RetrievalStatus.MISS);
+    }
+
+    public static RetrievalOutcome failure() {
+      return new RetrievalOutcome(FAILURE_CONTEXT, List.of(), RetrievalStatus.FAILED);
     }
 
     public boolean hasSources() {

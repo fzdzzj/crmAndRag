@@ -17,10 +17,12 @@ import com.slz.crm.server.properties.AiProperties;
 import com.slz.crm.server.service.AiChatService;
 import com.slz.crm.server.service.AiMessageService;
 import com.slz.crm.server.service.AiSessionService;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
@@ -55,7 +57,12 @@ public class AiChatController {
   @RequirePermission(PermissionOperates.AI_CHAT_STREAM)
   public SseEmitter streamChat(
       @Valid @RequestBody AiChatRequestDTO dto,
-      @RequestHeader(value = "Last-Event-ID", required = false) String lastEventId) {
+      @RequestHeader(value = "Last-Event-ID", required = false) String lastEventId,
+      HttpServletResponse response) {
+    // StringHttpMessageConverter 的默认字符集是 ISO-8859-1；只给 SseEmitter 的 text/plain
+    // 数据设 UTF-8 会被已定的 text/event-stream 响应头覆盖，因此必须在连接建立前显式带 charset。
+    response.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE + ";charset=UTF-8");
+    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
     SseEmitter emitter = new SseEmitter(resolveSseTimeoutMillis());
 
     AssistantChatRequest request =
