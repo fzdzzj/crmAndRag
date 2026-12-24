@@ -30,8 +30,12 @@ final class AiChatEmitterCallbacks {
       SseEmitter emitter,
       AiChatStreamLifecycle lifecycle,
       String reason) {
-    if (activeStream.getEmitter() == emitter && !activeStream.isFinished()) {
-      lifecycle.cleanup(activeStream, reason);
+    boolean claimed;
+    synchronized (activeStream) {
+      claimed = activeStream.getEmitter() == emitter && activeStream.tryMarkFinished();
+    }
+    if (claimed) {
+      lifecycle.cleanupClaimed(activeStream, reason);
     }
   }
 }

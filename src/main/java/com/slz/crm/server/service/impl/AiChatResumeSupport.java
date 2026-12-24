@@ -91,11 +91,16 @@ final class AiChatResumeSupport {
       emitter.complete();
       return true;
     }
-    if (!eventWriter.resume(activeStream, emitter, resume.lastEventId())) {
+    boolean resumed;
+    synchronized (activeStream) {
+      if (resumedEmitterBinder != null && !activeStream.isFinished()) {
+        resumedEmitterBinder.accept(activeStream, emitter);
+      }
+      resumed = eventWriter.resume(activeStream, emitter, resume.lastEventId());
+    }
+    if (!resumed) {
       eventWriter.sendError(emitter, "RESUME_UNAVAILABLE", "会话输出已不在缓冲区，请查看已生成的回答");
       emitter.complete();
-    } else if (resumedEmitterBinder != null) {
-      resumedEmitterBinder.accept(activeStream, emitter);
     }
     return true;
   }

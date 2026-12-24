@@ -236,17 +236,23 @@ class AiChatStreamErrorRecovery {
 
   /** 客户端断开或超时兜底清理。 */
   void cleanup(AiStreamRegistry.ActiveStream activeStream, String reason) {
+    if (!activeStream.tryMarkFinished()) {
+      return;
+    }
+    cleanupClaimed(activeStream, reason);
+  }
+
+  /** 调用方已在连接切换的同步边界内认领终态，执行唯一一次断开收尾。 */
+  void cleanupClaimed(AiStreamRegistry.ActiveStream activeStream, String reason) {
     try {
       finalizer.disposeSubscription(activeStream);
-      if (activeStream.tryMarkFinished()) {
-        metrics.recordCancelled(
-            activeStream,
-            finalizer.streamModel(activeStream),
-            finalizer.streamFallback(activeStream));
-        String partial = activeStream.getPartialAnswer().toString();
-        finalizer.persistInterrupted(activeStream, partial);
-        log.info("SSE 连接断开兜底清理, sessionId={}, reason={}", activeStream.getSessionId(), reason);
-      }
+      metrics.recordCancelled(
+          activeStream,
+          finalizer.streamModel(activeStream),
+          finalizer.streamFallback(activeStream));
+      String partial = activeStream.getPartialAnswer().toString();
+      finalizer.persistInterrupted(activeStream, partial);
+      log.info("SSE 连接断开兜底清理, sessionId={}, reason={}", activeStream.getSessionId(), reason);
     } finally {
       aiStreamRegistry.remove(activeStream.getSessionId(), activeStream);
     }

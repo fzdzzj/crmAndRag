@@ -31,7 +31,7 @@ class AiChatResumeEmitterCallbackTest {
     verifyNoInteractions(lifecycle);
 
     current.completion.run();
-    verify(lifecycle).cleanup(active, "onCompletion");
+    verify(lifecycle).cleanupClaimed(active, "onCompletion");
   }
 
   private static final class CapturingEmitter extends SseEmitter {

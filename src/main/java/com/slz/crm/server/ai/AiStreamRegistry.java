@@ -270,7 +270,7 @@ public class AiStreamRegistry {
     }
 
     /** 抢占完成标记（仅第一个调用者成功） */
-    public boolean tryMarkFinished() {
+    public synchronized boolean tryMarkFinished() {
       boolean claimed = finished.compareAndSet(false, true);
       if (claimed) {
         stopHeartbeat();

@@ -255,6 +255,11 @@ public class AiChatStreamLifecycle {
     errorRecovery.cleanup(activeStream, reason);
   }
 
+  /** 已在同一连接/续传同步边界内认领终态后的断开清理（避免再次抢占终态）。 */
+  public void cleanupClaimed(AiStreamRegistry.ActiveStream activeStream, String reason) {
+    errorRecovery.cleanupClaimed(activeStream, reason);
+  }
+
   /** 发送 SSE 心跳（包内入口，委托 {@link AiChatStreamFinalizer}）。 */
   void sendHeartbeat(AiStreamRegistry.ActiveStream activeStream) {
     finalizer.sendHeartbeat(activeStream);
