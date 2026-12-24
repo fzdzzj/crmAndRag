@@ -56,6 +56,20 @@ final class AiSseEventBuffer {
     }
   }
 
+  /** 当前连接已被认领终态时，移除仅因发送失败而暂存的未交付事件。 */
+  synchronized void remove(String eventId) {
+    if (eventId != null) {
+      events.removeIf(
+          event -> {
+            boolean matched = event.eventId().equals(eventId);
+            if (matched) {
+              totalBytes -= event.sizeBytes();
+            }
+            return matched;
+          });
+    }
+  }
+
   /**
    * 重放指定事件之后的所有缓冲事件。
    *

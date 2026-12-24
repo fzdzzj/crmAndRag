@@ -1,0 +1,361 @@
+package com.slz.crm.server.ai;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import reactor.core.Disposable;
+
+/** 心跳/正文写出失败与活跃续传的两种合法先后顺序。 */
+class AiChatSendFailureResumeRaceTest {
+
+  private static final Pattern EVENT_ID = Pattern.compile("(?:^|\\n)id:\\s*([^\\r\\n]+)");
+
+  @Test
+  void heartbeatOnRetiredEmitterAfterResumeDoesNotCancelGeneration() throws Exception {
+    Fixture fixture = new Fixture(new AiChatSseEventWriter());
+    PausingHeartbeatEmitter original = new PausingHeartbeatEmitter();
+    RecordingEmitter replacement = new RecordingEmitter();
+    CountingDisposable subscription = new CountingDisposable();
+    AiStreamRegistry.ActiveStream active = fixture.active(original, subscription);
+    fixture.finalizer.sendBufferedEvent(active, "delta", fixture.writer.toDeltaJson("续传前后都保留"));
+
+    original.armPause();
+    FutureTask<Void> heartbeat =
+        new FutureTask<>(
+            () -> {
+              fixture.finalizer.sendHeartbeat(active);
+              return null;
+            });
+    Thread heartbeatThread = start(heartbeat, "retired-heartbeat");
+    try {
+      assertThat(original.entered.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(fixture.writer.resume(active, replacement, "gen-7:1")).isTrue();
+      assertThat(active.getEmitter()).isSameAs(replacement);
+      assertThat(original.isCompleted()).isTrue();
+    } finally {
+      original.release.countDown();
+      heartbeat.get(5, TimeUnit.SECONDS);
+      heartbeatThread.join(5000);
+    }
+
+    assertThat(original.failedSend).isTrue();
+    assertThat(active.isFinished()).isFalse();
+    assertThat(fixture.registry.get(7L)).isSameAs(active);
+    assertThat(subscription.disposeCalls()).isZero();
+    assertThat(replacement.isCompleted()).isFalse();
+    assertThat(
+            fixture.finalizer.sendBufferedEvent(active, "delta", fixture.writer.toDeltaJson("后续")))
+        .isTrue();
+    assertThat(replacement.ids()).containsExactly("gen-7:2", "gen-7:3");
+    fixture.close();
+  }
+
+  @Test
+  void heartbeatOnCurrentEmitterClaimsTerminalBeforeResume() {
+    Fixture fixture = new Fixture(new AiChatSseEventWriter());
+    FailingEmitter original = new FailingEmitter();
+    RecordingEmitter replacement = new RecordingEmitter();
+    CountingDisposable subscription = new CountingDisposable();
+    AiStreamRegistry.ActiveStream active = fixture.active(original, subscription);
+    fixture.finalizer.sendBufferedEvent(active, "delta", fixture.writer.toDeltaJson("当前连接失败前已交付"));
+    original.failNextSend();
+
+    fixture.finalizer.sendHeartbeat(active);
+
+    assertThat(original.failedSend).isTrue();
+    assertThat(active.isFinished()).isTrue();
+    assertThat(fixture.registry.get(7L)).isNull();
+    assertThat(subscription.disposeCalls()).isEqualTo(1);
+    assertThat(active.getEmitter()).isSameAs(original);
+
+    assertThat(fixture.writer.resume(active, replacement, "gen-7:0")).isTrue();
+    assertThat(replacement.ids()).containsExactly("gen-7:1", "gen-7:2");
+    assertThat(replacement.isCompleted()).isTrue();
+    assertThat(active.getEmitter()).isSameAs(original);
+    assertThat(subscription.disposeCalls()).isEqualTo(1);
+    fixture.close();
+  }
+
+  @Test
+  void failedDeltaOnRetiredEmitterIsReplayedOnceBeforeLaterDeltaAndDone() throws Exception {
+    PausingWriter writer = new PausingWriter();
+    Fixture fixture = new Fixture(writer);
+    FailingEmitter original = new FailingEmitter();
+    RecordingEmitter replacement = new RecordingEmitter();
+    CountingDisposable subscription = new CountingDisposable();
+    AiStreamRegistry.ActiveStream active = fixture.active(original, subscription);
+    fixture.finalizer.sendBufferedEvent(active, "delta", fixture.writer.toDeltaJson("续传前已收到"));
+    original.failNextSend();
+
+    FutureTask<Boolean> failedDelta =
+        new FutureTask<>(
+            () ->
+                fixture.finalizer.sendBufferedEvent(
+                    active, "delta", fixture.writer.toDeltaJson("失败帧")));
+    Thread writeThread = start(failedDelta, "retired-delta-write");
+    assertThat(writer.failureReturned.await(5, TimeUnit.SECONDS)).isTrue();
+    try {
+      assertThat(original.failedSend).isTrue();
+      assertThat(fixture.writer.resume(active, replacement, "gen-7:2")).isTrue();
+      assertThat(active.getEmitter()).isSameAs(replacement);
+      assertThat(replacement.ids()).containsExactly("gen-7:3");
+      assertThat(replacement.frames.get(0)).contains("失败帧");
+    } finally {
+      writer.releaseFailure.countDown();
+      assertThat(failedDelta.get(5, TimeUnit.SECONDS)).isTrue();
+      writeThread.join(5000);
+    }
+
+    assertThat(active.isFinished()).isFalse();
+    assertThat(fixture.registry.get(7L)).isSameAs(active);
+    assertThat(subscription.disposeCalls()).isZero();
+    assertThat(replacement.isCompleted()).isFalse();
+    assertThat(
+            fixture.finalizer.sendBufferedEvent(active, "delta", fixture.writer.toDeltaJson("后续帧")))
+        .isTrue();
+    assertThat(
+            fixture.finalizer.sendBufferedEvent(
+                active, "done", fixture.writer.toDoneJson("7", null)))
+        .isTrue();
+    assertThat(replacement.ids()).containsExactly("gen-7:3", "gen-7:4", "gen-7:5");
+    assertThat(replacement.frames.get(1)).contains("后续帧");
+    assertThat(replacement.frames.get(2)).contains("done");
+    assertThat(active.getEventBuffer().eventsAfter("gen-7:0"))
+        .extracting(AiSseEventBuffer.BufferedEvent::eventId)
+        .containsExactly("gen-7:1", "gen-7:2", "gen-7:3", "gen-7:4", "gen-7:5");
+    fixture.close();
+  }
+
+  @Test
+  void failedDeltaOnCurrentEmitterClaimsTerminalBeforeTerminalReplay() {
+    Fixture fixture = new Fixture(new AiChatSseEventWriter());
+    FailingEmitter original = new FailingEmitter();
+    RecordingEmitter replacement = new RecordingEmitter();
+    CountingDisposable subscription = new CountingDisposable();
+    AiStreamRegistry.ActiveStream active = fixture.active(original, subscription);
+    fixture.finalizer.sendBufferedEvent(active, "delta", fixture.writer.toDeltaJson("此前已成功交付"));
+    original.failNextSend();
+
+    boolean sent =
+        fixture.finalizer.sendBufferedEvent(active, "delta", fixture.writer.toDeltaJson("当前连接失败帧"));
+
+    assertThat(sent).isFalse();
+    assertThat(original.failedSend).isTrue();
+    assertThat(active.isFinished()).isTrue();
+    assertThat(fixture.registry.get(7L)).isNull();
+    assertThat(subscription.disposeCalls()).isEqualTo(1);
+    assertThat(active.getEventBuffer().eventsAfter("gen-7:0"))
+        .extracting(AiSseEventBuffer.BufferedEvent::eventId)
+        .containsExactly("gen-7:1", "gen-7:2");
+
+    assertThat(fixture.writer.resume(active, replacement, "gen-7:0")).isTrue();
+    assertThat(replacement.ids()).containsExactly("gen-7:1", "gen-7:2");
+    assertThat(replacement.isCompleted()).isTrue();
+    assertThat(active.getEmitter()).isSameAs(original);
+    assertThat(subscription.disposeCalls()).isEqualTo(1);
+    fixture.close();
+  }
+
+  private static <T> Thread start(FutureTask<T> task, String name) {
+    Thread thread = new Thread(task, name);
+    thread.setDaemon(true);
+    thread.start();
+    return thread;
+  }
+
+  private static final class Fixture {
+    private final AiStreamRegistry registry = new AiStreamRegistry();
+    private final AiChatSseEventWriter writer;
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    private final AiAssistantMessageStore store = mock(AiAssistantMessageStore.class);
+    private final AiChatStreamFinalizer finalizer;
+
+    private Fixture(AiChatSseEventWriter writer) {
+      this.writer = writer;
+      when(store.complete(any(Long.class), anyString(), anyString(), any(Integer.class)))
+          .thenReturn(true);
+      AiChatMetrics metrics = new AiChatMetrics(meters, registry);
+      AiChatPromptService promptService = mock(AiChatPromptService.class);
+      when(promptService.getPromptVersion()).thenReturn("test-version");
+      when(promptService.getPromptSource()).thenReturn(AiChatPromptService.PromptSource.FALLBACK);
+      finalizer =
+          new AiChatStreamFinalizer(
+              writer,
+              store,
+              registry,
+              metrics,
+              promptService,
+              () -> null,
+              () -> null,
+              "test-model");
+    }
+
+    private AiStreamRegistry.ActiveStream active(
+        RecordingEmitter emitter, Disposable subscription) {
+      AiStreamRegistry.ActiveStream active =
+          new AiStreamRegistry.ActiveStream(7L, emitter, "gen-7");
+      active.setAssistantMessageId(70L);
+      active.setContext(
+          AiChatStreamContext.initial(
+              7L, emitter, List.of(), List.of(), System.currentTimeMillis(), null));
+      active.setSubscription(subscription);
+      registry.register(7L, active);
+      writer.sendBufferedEvent(active, "start", writer.toStartJson("7", 70L, "gen-7"));
+      return active;
+    }
+
+    private void close() {
+      meters.close();
+    }
+  }
+
+  private static class RecordingEmitter extends SseEmitter {
+    final List<String> frames = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final AtomicBoolean completed = new AtomicBoolean();
+    private final AtomicInteger completeCalls = new AtomicInteger();
+
+    @Override
+    public void send(SseEventBuilder event) throws IOException {
+      if (completed.get()) {
+        throw new IllegalStateException("ResponseBodyEmitter has already completed");
+      }
+      frames.add(render(event));
+    }
+
+    @Override
+    public void complete() {
+      completed.set(true);
+      completeCalls.incrementAndGet();
+      super.complete();
+    }
+
+    boolean isCompleted() {
+      return completed.get();
+    }
+
+    private List<String> ids() {
+      return frames.stream()
+          .map(RecordingEmitter::eventId)
+          .filter(java.util.Objects::nonNull)
+          .toList();
+    }
+
+    static String render(SseEventBuilder event) {
+      return event.build().stream()
+          .map(part -> String.valueOf(part.getData()))
+          .collect(Collectors.joining());
+    }
+
+    private static String eventId(String frame) {
+      Matcher matcher = EVENT_ID.matcher(frame);
+      return matcher.find() ? matcher.group(1).trim() : null;
+    }
+  }
+
+  private static final class FailingEmitter extends RecordingEmitter {
+    private final AtomicInteger failNextSends = new AtomicInteger();
+    private boolean failedSend;
+
+    private void failNextSend() {
+      failNextSends.incrementAndGet();
+    }
+
+    @Override
+    public void send(SseEventBuilder event) throws IOException {
+      if (failNextSends.getAndUpdate(value -> Math.max(0, value - 1)) > 0) {
+        failedSend = true;
+        frames.add(render(event));
+        throw new IOException("test: current emitter write failed");
+      }
+      super.send(event);
+    }
+  }
+
+  private static final class PausingHeartbeatEmitter extends RecordingEmitter {
+    private final CountDownLatch entered = new CountDownLatch(1);
+    private final CountDownLatch release = new CountDownLatch(1);
+    private final AtomicBoolean pause = new AtomicBoolean();
+    private boolean failedSend;
+
+    private void armPause() {
+      pause.set(true);
+    }
+
+    @Override
+    public void send(SseEventBuilder event) throws IOException {
+      if (pause.getAndSet(false)) {
+        entered.countDown();
+        try {
+          if (!release.await(5, TimeUnit.SECONDS)) {
+            throw new AssertionError("test did not release paused heartbeat");
+          }
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+          throw new AssertionError(interrupted);
+        }
+        failedSend = true;
+        throw new IllegalStateException("ResponseBodyEmitter has already completed");
+      }
+      super.send(event);
+    }
+  }
+
+  private static final class PausingWriter extends AiChatSseEventWriter {
+    private final CountDownLatch failureReturned = new CountDownLatch(1);
+    private final CountDownLatch releaseFailure = new CountDownLatch(1);
+
+    @Override
+    public boolean sendBufferedEvent(
+        AiStreamRegistry.ActiveStream activeStream, String event, String data) {
+      boolean sent = super.sendBufferedEvent(activeStream, event, data);
+      if (!sent) {
+        failureReturned.countDown();
+        try {
+          if (!releaseFailure.await(5, TimeUnit.SECONDS)) {
+            throw new AssertionError("test did not release failed delta");
+          }
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+          throw new AssertionError(interrupted);
+        }
+      }
+      return sent;
+    }
+  }
+
+  private static final class CountingDisposable implements Disposable {
+    private final AtomicInteger disposeCalls = new AtomicInteger();
+    private final AtomicBoolean disposed = new AtomicBoolean();
+
+    @Override
+    public void dispose() {
+      disposeCalls.incrementAndGet();
+      disposed.set(true);
+    }
+
+    @Override
+    public boolean isDisposed() {
+      return disposed.get();
+    }
+
+    private int disposeCalls() {
+      return disposeCalls.get();
+    }
+  }
+}

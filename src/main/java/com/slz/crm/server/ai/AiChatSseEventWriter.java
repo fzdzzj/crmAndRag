@@ -24,6 +24,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class AiChatSseEventWriter {
 
   private final AiSsePayloadWriter payloads = new AiSsePayloadWriter();
+  private final ThreadLocal<BufferedSendFailure> lastBufferedSendFailure = new ThreadLocal<>();
 
   public boolean sendEvent(SseEmitter emitter, String event, String data) {
     return sendEvent(emitter, event, data, null);
@@ -36,14 +37,29 @@ public class AiChatSseEventWriter {
    */
   public boolean sendBufferedEvent(
       AiStreamRegistry.ActiveStream activeStream, String event, String data) {
+    boolean sent;
+    String eventId;
+    SseEmitter emitter;
     synchronized (activeStream) {
-      String eventId = activeStream.getEventBuffer().nextEventId();
-      boolean sent = sendEvent(activeStream.getEmitter(), event, data, eventId);
-      if (sent) {
-        activeStream.getEventBuffer().append(eventId, event, data);
-      }
-      return sent;
+      eventId = activeStream.getEventBuffer().nextEventId();
+      emitter = activeStream.getEmitter();
+      sent = sendEvent(emitter, event, data, eventId);
+      // 失败帧也要先占用缓冲顺序；若续传先接管，重放会把它交给新连接。
+      activeStream.getEventBuffer().append(eventId, event, data);
     }
+    if (sent) {
+      lastBufferedSendFailure.remove();
+    } else {
+      lastBufferedSendFailure.set(new BufferedSendFailure(emitter, eventId));
+    }
+    return sent;
+  }
+
+  /** 取出本次发送失败所属的 emitter 与事件号，供终态认领边界核验。 */
+  BufferedSendFailure takeBufferedSendFailure() {
+    BufferedSendFailure failure = lastBufferedSendFailure.get();
+    lastBufferedSendFailure.remove();
+    return failure;
   }
 
   /** 向重连连接重放缓冲事件；只重放，不触发任何业务执行。 */
@@ -222,4 +238,6 @@ public class AiChatSseEventWriter {
   public String toSourcesJson(List<SourceReference> sources) {
     return payloads.toSourcesJson(sources);
   }
+
+  record BufferedSendFailure(SseEmitter emitter, String eventId) {}
 }

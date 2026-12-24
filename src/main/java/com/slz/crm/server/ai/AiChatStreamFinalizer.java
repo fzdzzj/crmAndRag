@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
  * SSE 流终态收尾与活跃流状态协作类（tighten-pmd-residual-325 任务 6.4 批D：拆自 {@link AiChatStreamLifecycle}，行为等价）。
@@ -34,6 +35,7 @@ class AiChatStreamFinalizer {
   private final Supplier<CitationThresholds> citationThresholdsSupplier;
 
   private final String modelName;
+  private final AiChatSendFailureGuard sendFailureGuard;
 
   AiChatStreamFinalizer(
       AiChatSseEventWriter eventWriter,
@@ -59,6 +61,7 @@ class AiChatStreamFinalizer {
             ? CitationThresholds::defaults
             : citationThresholdsSupplier;
     this.modelName = modelName;
+    this.sendFailureGuard = new AiChatSendFailureGuard(this, metrics, aiStreamRegistry);
   }
 
   AiChatStreamFinalizer(
@@ -89,31 +92,22 @@ class AiChatStreamFinalizer {
   }
 
   boolean sendBufferedEvent(AiStreamRegistry.ActiveStream activeStream, String event, String data) {
-    boolean sent = eventWriter.sendBufferedEvent(activeStream, event, data);
-    if (!sent) {
-      cleanupSendFailure(activeStream);
-    }
-    return sent;
+    return sendFailureGuard.sendBufferedEvent(eventWriter, activeStream, event, data);
   }
 
   /** 发送 SSE comment 心跳；失败清理活跃流。 */
   void sendHeartbeat(AiStreamRegistry.ActiveStream activeStream) {
-    if (activeStream.isFinished()) {
-      return;
+    SseEmitter emitter;
+    synchronized (activeStream) {
+      if (activeStream.isFinished()) {
+        return;
+      }
+      emitter = activeStream.getEmitter();
     }
     metrics.recordHeartbeat();
-    if (!eventWriter.sendHeartbeat(activeStream.getEmitter())) {
-      cleanupSendFailure(activeStream);
+    if (!eventWriter.sendHeartbeat(emitter)) {
+      sendFailureGuard.handle(activeStream, emitter, null);
     }
-  }
-
-  private void cleanupSendFailure(AiStreamRegistry.ActiveStream activeStream) {
-    if (activeStream.tryMarkFinished()) {
-      metrics.recordFailed(activeStream, streamModel(activeStream), streamFallback(activeStream));
-      log.info("SSE 发送失败，停止模型流, sessionId={}", activeStream.getSessionId());
-    }
-    disposeSubscription(activeStream);
-    aiStreamRegistry.remove(activeStream.getSessionId(), activeStream);
   }
 
   @SuppressWarnings("PMD.AvoidCatchingGenericException") // SSE关闭边界：旧连接断开按已断处理不抛

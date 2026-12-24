@@ -26,6 +26,8 @@ import com.slz.crm.server.service.AiMessageService;
 import com.slz.crm.server.service.AiSessionService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
@@ -263,6 +265,77 @@ class AiChatResumeRaceTest {
     fixture.close();
   }
 
+  @Test
+  void retiredCallbacksAfterConsecutiveResumesLeaveNormalCompletionAsOnlyCleanup()
+      throws Exception {
+    LifecycleFixture fixture = new LifecycleFixture();
+    CountingDisposable subscription = new CountingDisposable();
+    RecordingEmitter original = new RecordingEmitter();
+    RecordingEmitter first = new RecordingEmitter();
+    RecordingEmitter current = new RecordingEmitter();
+    AiStreamRegistry.ActiveStream active = activeStream(fixture, original, subscription);
+    AiChatEmitterCallbacks.bind(active, original, fixture.lifecycle);
+    fixture.writer.sendBufferedEvent(
+        active, "start", fixture.writer.toStartJson("7", 70L, active.getGenerationId()));
+    fixture.writer.sendBufferedEvent(active, "delta", fixture.writer.toDeltaJson("答案"));
+
+    assertThat(fixture.writer.resume(active, first, active.getGenerationId() + ":1")).isTrue();
+    AiChatEmitterCallbacks.bind(active, first, fixture.lifecycle);
+    assertThat(fixture.writer.resume(active, current, active.getGenerationId() + ":2")).isTrue();
+    AiChatEmitterCallbacks.bind(active, current, fixture.lifecycle);
+    active.getPartialAnswer().append("答案");
+
+    original.completion.run();
+    original.timeout.run();
+    original.error.accept(new IOException("retired original"));
+    first.completion.run();
+    first.timeout.run();
+    first.error.accept(new IOException("retired first replacement"));
+    assertThat(active.isFinished()).isFalse();
+    assertThat(fixture.registry.get(7L)).isSameAs(active);
+    assertThat(subscription.disposeCalls()).isZero();
+    verify(fixture.store, times(0)).complete(eq(70L), anyString(), anyString(), any());
+
+    Field finalizerField = AiChatStreamLifecycle.class.getDeclaredField("finalizer");
+    finalizerField.setAccessible(true);
+    Object finalizer = finalizerField.get(fixture.lifecycle);
+    Method finish =
+        finalizer
+            .getClass()
+            .getDeclaredMethod(
+                "finishStreamNormally",
+                AiStreamRegistry.ActiveStream.class,
+                AiChatStreamContext.class,
+                String.class,
+                org.springframework.ai.chat.metadata.Usage[].class,
+                AtomicBoolean.class);
+    finish.setAccessible(true);
+    finish.invoke(
+        finalizer,
+        active,
+        active.getContext(),
+        "qwen-plus",
+        new org.springframework.ai.chat.metadata.Usage[] {null},
+        new AtomicBoolean(false));
+
+    assertThat(active.isFinished()).isTrue();
+    assertThat(fixture.registry.get(7L)).isNull();
+    assertThat(active.getEmitter()).isSameAs(current);
+    assertThat(current.isCompleted()).isTrue();
+    assertThat(current.completeCalls()).isEqualTo(1);
+    verify(fixture.store, times(1)).complete(eq(70L), eq("答案"), anyString(), any());
+
+    original.completion.run();
+    first.error.accept(new IOException("late retired error"));
+    current.completion.run();
+    current.timeout.run();
+    current.error.accept(new IOException("late current callback"));
+    assertThat(current.completeCalls()).isEqualTo(1);
+    assertThat(subscription.disposeCalls()).isZero();
+    verify(fixture.store, times(1)).complete(eq(70L), eq("答案"), anyString(), any());
+    fixture.close();
+  }
+
   private static AiStreamRegistry.ActiveStream activeStream(
       LifecycleFixture fixture, RecordingEmitter emitter, Disposable subscription) {
     AiStreamRegistry.ActiveStream active = new AiStreamRegistry.ActiveStream(7L, emitter, "gen-7");
@@ -280,6 +353,7 @@ class AiChatResumeRaceTest {
     private final AiChatSseEventWriter writer = new AiChatSseEventWriter();
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private final AiAssistantMessageStore store = mock(AiAssistantMessageStore.class);
+    private final AiChatPromptService promptService = mock(AiChatPromptService.class);
     private final AiChatStreamLifecycle lifecycle;
 
     private LifecycleFixture() {
@@ -287,13 +361,15 @@ class AiChatResumeRaceTest {
       properties.setHeartbeatEnabled(false);
       properties.setFallbackModel("");
       when(store.complete(eq(70L), anyString(), anyString(), any())).thenReturn(true);
+      when(promptService.getPromptVersion()).thenReturn("test-version");
+      when(promptService.getPromptSource()).thenReturn(AiChatPromptService.PromptSource.FALLBACK);
       lifecycle =
           new AiChatStreamLifecycle(
               mock(ChatClient.Builder.class),
               properties,
               mock(AiMessageService.class),
               registry,
-              mock(AiChatPromptService.class),
+              promptService,
               writer,
               new AiChatStreamHeartbeat(properties, mock(ScheduledExecutorService.class)),
               new AiChatMetrics(meters, registry),
@@ -311,6 +387,7 @@ class AiChatResumeRaceTest {
     private Runnable timeout;
     private Consumer<Throwable> error;
     private final AtomicBoolean completed = new AtomicBoolean();
+    private final AtomicInteger completeCalls = new AtomicInteger();
 
     @Override
     public void onCompletion(Runnable callback) {
@@ -333,11 +410,16 @@ class AiChatResumeRaceTest {
     @Override
     public void complete() {
       completed.set(true);
+      completeCalls.incrementAndGet();
       super.complete();
     }
 
     private boolean isCompleted() {
       return completed.get();
+    }
+
+    private int completeCalls() {
+      return completeCalls.get();
     }
   }
 
