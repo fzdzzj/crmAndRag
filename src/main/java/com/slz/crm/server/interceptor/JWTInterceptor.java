@@ -19,11 +19,11 @@ import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.AsyncHandlerInterceptor;
 
 @Configuration
 @Slf4j
-public class JWTInterceptor implements HandlerInterceptor {
+public class JWTInterceptor implements AsyncHandlerInterceptor {
   @Autowired private JwtProperties jwtProperties;
 
   @Autowired private UserMapper userMapper;
@@ -61,6 +61,20 @@ public class JWTInterceptor implements HandlerInterceptor {
   @Override
   public void afterCompletion(
       HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
+    clearIdentityContexts();
+  }
+
+  /**
+   * 首次异步分发返回时 Spring MVC 只回调本方法而不回调 {@code afterCompletion}；必须在请求线程交还容器前清理两套身份，
+   * 避免线程复用串号。异步任务的身份快照已在此前提交时由 {@code MdcTaskDecorator} 捕获。
+   */
+  @Override
+  public void afterConcurrentHandlingStarted(
+      HttpServletRequest request, HttpServletResponse response, Object handler) {
+    clearIdentityContexts();
+  }
+
+  private void clearIdentityContexts() {
     BaseUnit.removeCurrentId();
     UserContextHolder.clear();
   }
