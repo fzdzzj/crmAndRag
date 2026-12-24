@@ -148,7 +148,7 @@ public class AiChatServiceImpl implements AiChatService {
           aiSessionService,
           aiStreamRegistry,
           eventWriter,
-          this::bindEmitterCallbacks)) {
+          AiChatEmitterCallbacks.binder(streamLifecycle))) {
         return;
       }
 
@@ -308,7 +308,7 @@ public class AiChatServiceImpl implements AiChatService {
               request.thinking()));
       activeStream.setSources(retrieval.sources());
       aiStreamRegistry.register(finalSessionId, activeStream);
-      bindEmitterCallbacks(activeStream, emitter);
+      AiChatEmitterCallbacks.bind(activeStream, emitter, streamLifecycle);
       generateTitleAsync(finalSessionId, userId, message, needTitle, activeStream);
       if (activeStream.isFinished()) {
         assistantMessageStore.deleteIfEmpty(activeStream.getAssistantMessageId());
@@ -318,21 +318,6 @@ public class AiChatServiceImpl implements AiChatService {
       streamLifecycle.subscribe(activeStream, activeStream.getContext());
     } finally {
       takeoverLock.unlock();
-    }
-  }
-
-  /** 只让当前绑定连接的断连/超时/错误回调清理活跃流；续传接管后旧连接的完成回调不得取消仍在生成的新连接。 */
-  private void bindEmitterCallbacks(
-      AiStreamRegistry.ActiveStream activeStream, SseEmitter emitter) {
-    emitter.onCompletion(() -> cleanupIfCurrentEmitter(activeStream, emitter, "onCompletion"));
-    emitter.onTimeout(() -> cleanupIfCurrentEmitter(activeStream, emitter, "onTimeout"));
-    emitter.onError(error -> cleanupIfCurrentEmitter(activeStream, emitter, "onError"));
-  }
-
-  private void cleanupIfCurrentEmitter(
-      AiStreamRegistry.ActiveStream activeStream, SseEmitter emitter, String reason) {
-    if (activeStream.getEmitter() == emitter && !activeStream.isFinished()) {
-      streamLifecycle.cleanup(activeStream, reason);
     }
   }
 

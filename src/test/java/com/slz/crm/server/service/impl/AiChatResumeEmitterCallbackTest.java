@@ -9,7 +9,6 @@ import com.slz.crm.server.ai.AiStreamRegistry;
 import java.io.IOException;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /** 活跃续传替换 emitter 后，旧连接的完成/超时/错误回调不得清理新连接仍在使用的活跃流。 */
@@ -17,16 +16,14 @@ class AiChatResumeEmitterCallbackTest {
 
   @Test
   void staleEmitterCallbacksAreIgnoredWhileCurrentEmitterStillCleansUp() {
-    AiChatServiceImpl service = new AiChatServiceImpl();
     AiChatStreamLifecycle lifecycle = mock(AiChatStreamLifecycle.class);
-    ReflectionTestUtils.setField(service, "streamLifecycle", lifecycle);
     CapturingEmitter previous = new CapturingEmitter();
     CapturingEmitter current = new CapturingEmitter();
     AiStreamRegistry.ActiveStream active = new AiStreamRegistry.ActiveStream(7L, previous, "gen-7");
 
-    ReflectionTestUtils.invokeMethod(service, "bindEmitterCallbacks", active, previous);
+    AiChatEmitterCallbacks.bind(active, previous, lifecycle);
     active.attachResumeEmitter(current);
-    ReflectionTestUtils.invokeMethod(service, "bindEmitterCallbacks", active, current);
+    AiChatEmitterCallbacks.bind(active, current, lifecycle);
 
     previous.completion.run();
     previous.timeout.run();
