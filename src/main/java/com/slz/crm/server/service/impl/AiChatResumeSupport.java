@@ -16,6 +16,7 @@ import com.slz.crm.server.ai.AiRateLimiter;
 import com.slz.crm.server.ai.AiStreamRegistry;
 import com.slz.crm.server.service.AiSessionService;
 import java.util.List;
+import java.util.function.BiConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.Message;
@@ -47,7 +48,8 @@ final class AiChatResumeSupport {
       Long requestedSessionId,
       AiSessionService aiSessionService,
       AiStreamRegistry aiStreamRegistry,
-      AiChatSseEventWriter eventWriter) {
+      AiChatSseEventWriter eventWriter,
+      BiConsumer<AiStreamRegistry.ActiveStream, SseEmitter> resumedEmitterBinder) {
     boolean resumeCompleted =
         resume != null
             && resume.generationId() != null
@@ -59,7 +61,8 @@ final class AiChatResumeSupport {
                 resume,
                 aiSessionService,
                 aiStreamRegistry,
-                eventWriter);
+                eventWriter,
+                resumedEmitterBinder);
     return resumeCompleted;
   }
 
@@ -73,7 +76,8 @@ final class AiChatResumeSupport {
       AiChatResume resume,
       AiSessionService aiSessionService,
       AiStreamRegistry aiStreamRegistry,
-      AiChatSseEventWriter eventWriter) {
+      AiChatSseEventWriter eventWriter,
+      BiConsumer<AiStreamRegistry.ActiveStream, SseEmitter> resumedEmitterBinder) {
     Long userId = currentUser == null ? null : currentUser.getId();
     if (sessionId == null || aiSessionService.getOwnedSession(sessionId, userId) == null) {
       eventWriter.sendError(emitter, "UNAUTHORIZED", "会话不存在或无权访问");
@@ -90,6 +94,8 @@ final class AiChatResumeSupport {
     if (!eventWriter.resume(activeStream, emitter, resume.lastEventId())) {
       eventWriter.sendError(emitter, "RESUME_UNAVAILABLE", "会话输出已不在缓冲区，请查看已生成的回答");
       emitter.complete();
+    } else if (resumedEmitterBinder != null) {
+      resumedEmitterBinder.accept(activeStream, emitter);
     }
     return true;
   }

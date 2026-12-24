@@ -147,7 +147,8 @@ public class AiChatServiceImpl implements AiChatService {
           requestedSessionId,
           aiSessionService,
           aiStreamRegistry,
-          eventWriter)) {
+          eventWriter,
+          this::bindEmitterCallbacks)) {
         return;
       }
 
@@ -307,9 +308,7 @@ public class AiChatServiceImpl implements AiChatService {
               request.thinking()));
       activeStream.setSources(retrieval.sources());
       aiStreamRegistry.register(finalSessionId, activeStream);
-      emitter.onCompletion(() -> streamLifecycle.cleanup(activeStream, "onCompletion"));
-      emitter.onTimeout(() -> streamLifecycle.cleanup(activeStream, "onTimeout"));
-      emitter.onError(error -> streamLifecycle.cleanup(activeStream, "onError"));
+      bindEmitterCallbacks(activeStream, emitter);
       generateTitleAsync(finalSessionId, userId, message, needTitle, activeStream);
       if (activeStream.isFinished()) {
         assistantMessageStore.deleteIfEmpty(activeStream.getAssistantMessageId());
@@ -322,16 +321,35 @@ public class AiChatServiceImpl implements AiChatService {
     }
   }
 
+  /** 只让当前绑定连接的断连/超时/错误回调清理活跃流；续传接管后旧连接的完成回调不得取消仍在生成的新连接。 */
+  private void bindEmitterCallbacks(
+      AiStreamRegistry.ActiveStream activeStream, SseEmitter emitter) {
+    emitter.onCompletion(() -> cleanupIfCurrentEmitter(activeStream, emitter, "onCompletion"));
+    emitter.onTimeout(() -> cleanupIfCurrentEmitter(activeStream, emitter, "onTimeout"));
+    emitter.onError(error -> cleanupIfCurrentEmitter(activeStream, emitter, "onError"));
+  }
+
+  private void cleanupIfCurrentEmitter(
+      AiStreamRegistry.ActiveStream activeStream, SseEmitter emitter, String reason) {
+    if (activeStream.getEmitter() == emitter && !activeStream.isFinished()) {
+      streamLifecycle.cleanup(activeStream, reason);
+    }
+  }
+
   /**
-   * 用户身份快照（add-customer-semantic-retrieval 任务 3.2）：userId/roleId/deptId 任一缺失返回 null
-   * （业务检索段跳过，主答走纯知识库路径）；dataScope 由业务检索实现内现查（getHighestDataScopeLevel 同源）。
+   * 用户身份快照（add-customer-semantic-retrieval 任务 3.2）：userId/roleId/deptId 任一缺失或非正数返回
+   * null（业务检索段跳过，主答走纯知识库路径；缺部门旧账号由知识库检索侧按无授权上下文安全降级）； dataScope 由业务检索实现内现查（getHighestDataScopeLevel
+   * 同源）。
    */
   private UserContext toUserContext(RoleAO user) {
     UserContext result;
     if (user == null
         || user.getId() == null
+        || user.getId() <= 0
         || user.getRoleId() == null
-        || user.getDeptId() == null) {
+        || user.getRoleId() <= 0
+        || user.getDeptId() == null
+        || user.getDeptId() <= 0) {
       result = null;
     } else {
       result =

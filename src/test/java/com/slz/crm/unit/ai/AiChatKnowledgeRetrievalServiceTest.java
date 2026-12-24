@@ -158,6 +158,31 @@ class AiChatKnowledgeRetrievalServiceTest {
     assertThat(inconsistent.context()).doesNotContain("本轮未命中知识库片段");
   }
 
+  @Test
+  @DisplayName("缺部门身份缺少有效 UserContext：检索按 FAILED 安全降级，无来源/无片段，KB 关闭仍为 DISABLED")
+  void retrieve_missingDeptContextFailsClosedAndPreservesKbOffSemantics() {
+    when(retrievalPort.retrieve(any()))
+        .thenThrow(new IllegalStateException("当前线程缺少 UserContext，无法完成授权判断"));
+
+    AiChatKnowledgeRetrievalService.RetrievalOutcome failed =
+        service.retrieve("问题", 42L, null, true, null);
+
+    assertThat(failed.knowledgeStatus())
+        .isEqualTo(AiChatKnowledgeRetrievalService.RetrievalStatus.FAILED);
+    assertThat(failed.sources()).isEmpty();
+    assertThat(failed.context()).contains("发生故障").doesNotContain("本轮未命中知识库片段");
+    verifyNoInteractions(businessPort);
+    verify(retrievalPort).retrieve(any());
+
+    AiChatKnowledgeRetrievalService.RetrievalOutcome off =
+        service.retrieve("问题", 42L, null, false, null);
+    assertThat(off.knowledgeStatus())
+        .isEqualTo(AiChatKnowledgeRetrievalService.RetrievalStatus.DISABLED);
+    assertThat(off.context()).isNull();
+    assertThat(off.sources()).isEmpty();
+    verify(retrievalPort).retrieve(any());
+  }
+
   // ===== 任务 3.2：业务检索双源合并与降级链（add-customer-semantic-retrieval） =====
 
   private UserContext userContext() {

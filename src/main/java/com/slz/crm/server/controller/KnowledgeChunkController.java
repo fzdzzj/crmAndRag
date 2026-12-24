@@ -85,7 +85,8 @@ public class KnowledgeChunkController {
       if (role != null
           && role.getId() != null
           && role.getRoleId() != null
-          && role.getDeptId() != null) {
+          && role.getDeptId() != null
+          && role.getDeptId() > 0) {
         result =
             new UserContext(
                 role.getId(), role.getRoleId(), role.getDeptId(), DataScopeLevel.NONE, null);

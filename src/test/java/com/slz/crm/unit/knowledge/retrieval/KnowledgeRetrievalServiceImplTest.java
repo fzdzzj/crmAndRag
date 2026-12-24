@@ -1,9 +1,11 @@
 package com.slz.crm.unit.knowledge.retrieval;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.slz.crm.common.enumeration.DataScopeLevel;
@@ -130,6 +132,27 @@ class KnowledgeRetrievalServiceImplTest {
     assertEquals(2, result.hitCount());
     assertEquals("11", result.sources().getFirst().chunkId());
     assertEquals("10", result.sources().getLast().chunkId());
+  }
+
+  @Test
+  void retrieveWithoutValidUserContextFailsClosedBeforeAuthorizationOrVectorAccess() {
+    UserContextHolder.clear();
+    KnowledgeRetrievalServiceImpl service =
+        new KnowledgeRetrievalServiceImpl(
+            authorizationService,
+            embeddingService,
+            vectorStore,
+            new RetrievalQueryRewriteService(modelProvider, dynamicConfigProvider),
+            new Bm25Scorer(),
+            dynamicConfigProvider);
+
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            service.retrieve(
+                new KnowledgeRetrievalPort.RetrievalQuery("销售流程", 1L, List.of(), 5, null, null)));
+
+    verifyNoInteractions(authorizationService, embeddingService, vectorStore);
   }
 
   private VectorSearchHit hit(String chunkId, String text, double score) {

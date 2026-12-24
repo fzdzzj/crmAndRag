@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.slz.crm.common.enumeration.DataScopeLevel;
 import com.slz.crm.common.enumeration.ErrorCode;
 import com.slz.crm.common.untils.BaseUnit;
 import com.slz.crm.common.untils.JwtUntil;
@@ -66,6 +67,7 @@ class JWTInterceptorAsyncLifecycleTest {
       "async-lifecycle-secret-key-0123456789abcdef-0123456789";
   private static final long ALICE_ID = 9001L;
   private static final long BOB_ID = 9002L;
+  private static final long CHARLIE_ID = 9003L;
 
   private JWTInterceptor jwtInterceptor;
   private UserMapper userMapper;
@@ -85,6 +87,7 @@ class JWTInterceptorAsyncLifecycleTest {
     userMapper = mock(UserMapper.class);
     when(userMapper.selectById(ALICE_ID)).thenReturn(user(ALICE_ID, 3L, 7L, "合成甲"));
     when(userMapper.selectById(BOB_ID)).thenReturn(user(BOB_ID, 4L, 8L, "合成乙"));
+    when(userMapper.selectById(CHARLIE_ID)).thenReturn(user(CHARLIE_ID, 5L, null, "缺部门旧账号"));
 
     jwtInterceptor = new JWTInterceptor();
     ReflectionTestUtils.setField(jwtInterceptor, "jwtProperties", jwtProperties);
@@ -215,6 +218,12 @@ class JWTInterceptorAsyncLifecycleTest {
               observed.add(describeIdentity());
               return new AiSessionEntity();
             });
+    when(aiSessionService.createSession(eq(CHARLIE_ID), eq("缺部门")))
+        .thenAnswer(
+            invocation -> {
+              observed.add(describeIdentity());
+              return new AiSessionEntity();
+            });
 
     mockMvc
         .perform(post("/ai/sessions").header("token", token(ALICE_ID)).param("title", "甲"))
@@ -223,30 +232,89 @@ class JWTInterceptorAsyncLifecycleTest {
     String threadAfterAlice = Thread.currentThread().getName();
 
     mockMvc
+        .perform(post("/ai/sessions").header("token", token(CHARLIE_ID)).param("title", "缺部门"))
+        .andExpect(status().isOk());
+    assertRequestThreadCleared("legacy missing-dept account completion on the same thread");
+
+    mockMvc
         .perform(post("/ai/sessions").header("token", token(BOB_ID)).param("title", "乙"))
         .andExpect(status().isOk());
     assertRequestThreadCleared("account B request completion on the same thread");
-    assertThat(observed).hasSize(2);
+    assertThat(observed).hasSize(3);
     assertThat(observed.get(0))
         .isEqualTo(
             "thread="
                 + threadAfterAlice
                 + " baseUnit=(id=9001,role=3,dept=7) user=(user=9001,dept=7,name=合成甲)");
     assertThat(observed.get(1))
+        .isEqualTo("thread=" + threadAfterAlice + " baseUnit=(id=9003,role=5,dept=null) user=null")
+        .doesNotContain("9001", "合成甲", "9002", "合成乙");
+    assertThat(observed.get(2))
         .isEqualTo(
             "thread="
                 + threadAfterAlice
                 + " baseUnit=(id=9002,role=4,dept=8) user=(user=9002,dept=8,name=合成乙)");
-    assertThat(observed.get(1)).doesNotContain("9001", "合成甲");
+    assertThat(observed.get(2)).doesNotContain("9003", "缺部门旧账号");
 
     mockMvc
         .perform(post("/ai/sessions").param("title", "无令牌"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.code").value(ErrorCode.TOKEN_ERROR.getCode()));
 
-    verify(aiSessionService, times(2)).createSession(any(), any());
+    verify(aiSessionService, times(3)).createSession(any(), any());
     verify(aiSessionService, never()).createSession(any(), eq("无令牌"));
     assertRequestThreadCleared("anonymous request completion on the same thread");
+  }
+
+  @Test
+  void missingDeptAccountSeesRoleOnlyAndClearsAfterSseInitialAndTerminalDispatch()
+      throws Exception {
+    AtomicReference<SseEmitter> emitterRef = new AtomicReference<>();
+    AtomicReference<String> observedOnSubmit = new AtomicReference<>();
+    doAnswer(
+            invocation -> {
+              SseEmitter emitter = invocation.getArgument(1);
+              emitterRef.set(emitter);
+              observedOnSubmit.set(describeIdentity());
+              return null;
+            })
+        .when(aiChatService)
+        .streamChat(
+            any(AssistantChatRequest.class), any(SseEmitter.class), nullable(AiChatResume.class));
+
+    MvcResult initial =
+        mockMvc
+            .perform(
+                post("/ai/chat/stream")
+                    .header("token", token(CHARLIE_ID))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"message\":\"缺部门旧账号保持认证与权限链路\",\"useKnowledgeBase\":true}"))
+            .andExpect(request().asyncStarted())
+            .andReturn();
+
+    assertThat(observedOnSubmit.get())
+        .contains("baseUnit=(id=9003,role=5,dept=null)")
+        .endsWith("user=null");
+    assertThat(initial.getRequest().isAsyncStarted()).isTrue();
+    assertRequestThreadCleared("missing-dept initial SSE dispatch returned while emitter active");
+
+    emitterRef.get().complete();
+    mockMvc.perform(asyncDispatch(initial)).andExpect(status().isOk());
+    assertRequestThreadCleared("missing-dept terminal async dispatch returned");
+  }
+
+  @Test
+  void malformedTokenRejectsWithTokenInvalidAndClearsStaleIdentity() throws Exception {
+    BaseUnit.setCurrentRole(new RoleAO());
+    UserContextHolder.set(new UserContext(9001L, 3L, 7L, DataScopeLevel.NONE, "合成甲"));
+
+    mockMvc
+        .perform(post("/ai/sessions").header("token", "not-a-real-jwt").param("title", "无效令牌"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.code").value(ErrorCode.TOKEN_INVALID.getCode()));
+
+    assertRequestThreadCleared("invalid token rejection");
+    verify(aiSessionService, never()).createSession(any(), any());
   }
 
   @Test
