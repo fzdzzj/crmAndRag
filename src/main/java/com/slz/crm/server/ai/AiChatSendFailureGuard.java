@@ -43,10 +43,8 @@ final class AiChatSendFailureGuard {
     boolean claimed = false;
     synchronized (activeStream) {
       stale = failedEmitter != null && activeStream.getEmitter() != failedEmitter;
-      if (stale) {
-        // 续传已先接管：把失败帧并入正常缓冲（幂等；resume 成功时已提交）。
-        activeStream.getEventBuffer().commitPendingFailures();
-      } else {
+      // 已被替换的连接无权修改缓冲或流状态；成功重放时由 writer.resume 提交待判定帧。
+      if (!stale) {
         claimed = activeStream.tryMarkFinished();
         if (failedEventId != null) {
           activeStream.getEventBuffer().remove(failedEventId);

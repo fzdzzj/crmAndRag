@@ -385,6 +385,197 @@ class AiChatSendFailureResumeRaceTest {
     fixture.close();
   }
 
+  @Test
+  void retiredHeartbeatDoesNotEvictReplayWindowAtCountLimit() throws Exception {
+    assertRetiredHeartbeatPreservesWindow(false);
+  }
+
+  @Test
+  void retiredHeartbeatDoesNotEvictReplayWindowAtByteLimit() throws Exception {
+    assertRetiredHeartbeatPreservesWindow(true);
+  }
+
+  @Test
+  void retiredHeartbeatAndFailedReplayLeavePendingFrameUncommittedAndConnectionUnchanged()
+      throws Exception {
+    PausingWriter writer = new PausingWriter();
+    Fixture fixture = new Fixture(writer);
+    try {
+      FailingEmitter original = new FailingEmitter();
+      FailingEmitter replacement = new FailingEmitter();
+      CountingDisposable subscription = new CountingDisposable();
+      AiStreamRegistry.ActiveStream active = fixture.active(original, subscription);
+      for (int i = 0; i < 1000; i++) {
+        assertThat(
+                fixture.finalizer.sendBufferedEvent(active, "delta", writer.toDeltaJson("窗口" + i)))
+            .isTrue();
+      }
+      String lastEventId = "gen-7:1";
+      List<String> expected = ids(active.getEventBuffer().eventsAfter(lastEventId));
+      assertThat(expected).hasSize(1000).first().isEqualTo("gen-7:2");
+
+      original.failNextSend();
+      writer.armHeartbeatPause();
+      FutureTask<Void> heartbeat =
+          new FutureTask<>(
+              () -> {
+                fixture.finalizer.sendHeartbeat(active);
+                return null;
+              });
+      Thread heartbeatThread = start(heartbeat, "retired-heartbeat-before-failed-replay");
+      FutureTask<Boolean> failedDelta = null;
+      Thread writeThread = null;
+      try {
+        assertThat(writer.heartbeatReturned.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(writer.resume(active, replacement, lastEventId)).isTrue();
+        assertThat(active.getEmitter()).isSameAs(replacement);
+
+        replacement.failNextSend();
+        failedDelta =
+            new FutureTask<>(
+                () ->
+                    fixture.finalizer.sendBufferedEvent(
+                        active, "delta", writer.toDeltaJson("待判定失败帧")));
+        writeThread = start(failedDelta, "pending-delta-before-failed-replay");
+        assertThat(writer.failureReturned.await(5, TimeUnit.SECONDS)).isTrue();
+
+        writer.releaseHeartbeat.countDown();
+        heartbeat.get(5, TimeUnit.SECONDS);
+        heartbeatThread.join(5000);
+
+        FailingEmitter badReplay = new FailingEmitter();
+        badReplay.failNextSend();
+        assertThat(writer.resume(active, badReplay, lastEventId)).isFalse();
+        assertThat(active.isFinished()).isFalse();
+        assertThat(active.getEmitter()).isSameAs(replacement);
+        assertThat(fixture.registry.get(7L)).isSameAs(active);
+        assertThat(subscription.disposeCalls()).isZero();
+        assertThat(badReplay.isCompleted()).isFalse();
+      } finally {
+        writer.releaseHeartbeat.countDown();
+        writer.releaseFailure.countDown();
+        heartbeat.get(5, TimeUnit.SECONDS);
+        heartbeatThread.join(5000);
+        if (failedDelta != null) {
+          failedDelta.get(5, TimeUnit.SECONDS);
+          writeThread.join(5000);
+        }
+      }
+
+      assertThat(failedDelta.get(5, TimeUnit.SECONDS)).isFalse();
+      assertThat(active.isFinished()).isTrue();
+      assertThat(fixture.registry.get(7L)).isNull();
+      assertThat(subscription.disposeCalls()).isEqualTo(1);
+      assertThat(ids(active.getEventBuffer().eventsAfter(lastEventId)))
+          .containsExactlyElementsOf(expected);
+
+      RecordingEmitter terminal = new RecordingEmitter();
+      assertThat(writer.resume(active, terminal, lastEventId)).isTrue();
+      assertThat(terminal.ids()).containsExactlyElementsOf(expected);
+      assertThat(terminal.isCompleted()).isTrue();
+      assertThat(subscription.disposeCalls()).isEqualTo(1);
+    } finally {
+      fixture.close();
+    }
+  }
+
+  private static void assertRetiredHeartbeatPreservesWindow(boolean byteLimited) throws Exception {
+    PausingWriter writer = new PausingWriter();
+    Fixture fixture = new Fixture(writer);
+    try {
+      FailingEmitter original = new FailingEmitter();
+      FailingEmitter replacement = new FailingEmitter();
+      CountingDisposable subscription = new CountingDisposable();
+      AiStreamRegistry.ActiveStream active = fixture.active(original, subscription);
+      if (byteLimited) {
+        for (int i = 0; i < 5; i++) {
+          assertThat(
+                  fixture.finalizer.sendBufferedEvent(
+                      active, "delta", writer.toDeltaJson("x".repeat(60_000))))
+              .isTrue();
+        }
+      } else {
+        for (int i = 0; i < 1000; i++) {
+          assertThat(
+                  fixture.finalizer.sendBufferedEvent(
+                      active, "delta", writer.toDeltaJson("窗口" + i)))
+              .isTrue();
+        }
+      }
+      String lastEventId = "gen-7:1";
+      List<String> expected = ids(active.getEventBuffer().eventsAfter(lastEventId));
+      assertThat(expected).hasSize(byteLimited ? 4 : 1000);
+      assertThat(expected.getFirst()).isEqualTo(byteLimited ? "gen-7:3" : "gen-7:2");
+
+      original.failNextSend();
+      writer.armHeartbeatPause();
+      FutureTask<Void> heartbeat =
+          new FutureTask<>(
+              () -> {
+                fixture.finalizer.sendHeartbeat(active);
+                return null;
+              });
+      Thread heartbeatThread = start(heartbeat, "retired-heartbeat-before-current-delta");
+      FutureTask<Boolean> failedDelta = null;
+      Thread writeThread = null;
+      try {
+        assertThat(writer.heartbeatReturned.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(active.isFinished()).isFalse();
+        assertThat(active.getEmitter()).isSameAs(original);
+        assertThat(subscription.disposeCalls()).isZero();
+
+        assertThat(writer.resume(active, replacement, lastEventId)).isTrue();
+        assertThat(active.getEmitter()).isSameAs(replacement);
+        assertThat(active.isFinished()).isFalse();
+        assertThat(subscription.disposeCalls()).isZero();
+
+        replacement.failNextSend();
+        failedDelta =
+            new FutureTask<>(
+                () ->
+                    fixture.finalizer.sendBufferedEvent(
+                        active,
+                        "delta",
+                        writer.toDeltaJson(byteLimited ? "x".repeat(120_000) : "当前连接失败帧")));
+        writeThread = start(failedDelta, "current-delta-before-retired-guard");
+        assertThat(writer.failureReturned.await(5, TimeUnit.SECONDS)).isTrue();
+
+        writer.releaseHeartbeat.countDown();
+        heartbeat.get(5, TimeUnit.SECONDS);
+        heartbeatThread.join(5000);
+
+        assertThat(active.isFinished()).isFalse();
+        assertThat(active.getEmitter()).isSameAs(replacement);
+        assertThat(fixture.registry.get(7L)).isSameAs(active);
+        assertThat(subscription.disposeCalls()).isZero();
+      } finally {
+        writer.releaseHeartbeat.countDown();
+        writer.releaseFailure.countDown();
+        heartbeat.get(5, TimeUnit.SECONDS);
+        heartbeatThread.join(5000);
+        if (failedDelta != null) {
+          failedDelta.get(5, TimeUnit.SECONDS);
+          writeThread.join(5000);
+        }
+      }
+
+      assertThat(failedDelta.get(5, TimeUnit.SECONDS)).isFalse();
+      assertThat(active.isFinished()).isTrue();
+      assertThat(fixture.registry.get(7L)).isNull();
+      assertThat(fixture.registry.getByGenerationId("gen-7")).isSameAs(active);
+      assertThat(subscription.disposeCalls()).isEqualTo(1);
+      assertThat(active.getEmitter()).isSameAs(replacement);
+
+      RecordingEmitter terminal = new RecordingEmitter();
+      assertThat(writer.resume(active, terminal, lastEventId)).isTrue();
+      assertThat(terminal.ids()).containsExactlyElementsOf(expected);
+      assertThat(terminal.isCompleted()).isTrue();
+      assertThat(subscription.disposeCalls()).isEqualTo(1);
+    } finally {
+      fixture.close();
+    }
+  }
+
   private static List<String> ids(List<AiSseEventBuffer.BufferedEvent> events) {
     return events.stream().map(AiSseEventBuffer.BufferedEvent::eventId).toList();
   }
@@ -536,6 +727,30 @@ class AiChatSendFailureResumeRaceTest {
   private static final class PausingWriter extends AiChatSseEventWriter {
     private final CountDownLatch failureReturned = new CountDownLatch(1);
     private final CountDownLatch releaseFailure = new CountDownLatch(1);
+    private final CountDownLatch heartbeatReturned = new CountDownLatch(1);
+    private final CountDownLatch releaseHeartbeat = new CountDownLatch(1);
+    private final AtomicBoolean pauseHeartbeat = new AtomicBoolean();
+
+    private void armHeartbeatPause() {
+      pauseHeartbeat.set(true);
+    }
+
+    @Override
+    public boolean sendHeartbeat(SseEmitter emitter) {
+      boolean sent = super.sendHeartbeat(emitter);
+      if (!sent && pauseHeartbeat.getAndSet(false)) {
+        heartbeatReturned.countDown();
+        try {
+          if (!releaseHeartbeat.await(5, TimeUnit.SECONDS)) {
+            throw new AssertionError("test did not release failed heartbeat");
+          }
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+          throw new AssertionError(interrupted);
+        }
+      }
+      return sent;
+    }
 
     @Override
     public boolean sendBufferedEvent(

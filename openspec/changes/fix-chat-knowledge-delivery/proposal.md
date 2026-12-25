@@ -155,3 +155,28 @@
 - 中文正文、来源摘要和续传按原始 HTTP bytes 验证；记录未测项和是否继续暂停推广。
 - 旧账号缺部门时普通 CRM 请求仍按原角色/端点权限允许或拒绝；真 MySQL 回归与隔离模型验收全绿，
   `merge-gate.sh --with-verify` 在最终 SHA 交出新报告并通过；冻结 OpenAPI/测试基线无差异。
+
+## 补修：旧心跳迟到误提交新连接失败帧（sse-retired-heartbeat）
+
+### 背景
+
+`7f3db165` 的 `AiChatSendFailureGuard.handle` 在 stale 分支无条件提交待判定失败帧。旧连接已失败的心跳守卫迟到、
+而新连接刚发生 delta 写失败时，旧守卫会提交新连接的待判定帧并触发容量淘汰；新连接随后认领终态并移除自己的
+失败帧，原可重放的已交付历史出现缺口。主审 `RetiredHeartbeatReplayWindowProbe` 在 `7f3db165` exit 1：条数
+1000→999、容量 4→2；旧心跳先处理的对照组通过。
+
+### 变更
+
+- `AiChatSendFailureGuard.handle` 的 stale 分支不再修改缓冲或流状态；只有当前连接可认领终态、移除自己的失败帧并
+  执行唯一一次清理。`AiChatSseEventWriter.resume` 仍在重放成功并绑定新连接时提交待判定失败帧。
+- 新增 `AiChatSendFailureResumeRaceTest` 确定性用例：旧心跳写失败后暂停→续传绑定新连接→新连接 delta 写失败并
+  暂存→放行旧守卫→新连接认领终态并重放。用同一个 `Last-Event-ID` 比较条数/容量两组完整事件 ID 与顺序，并验证
+  重放失败不提交、不换连，当前连接失败只清理一次。
+- 在最终 SHA 复跑四个探针、定向生命周期回归、隔离 MySQL + 回环模型真实 HTTP 验收及干净门禁；外部模型 opt-in
+  保持关闭，结果与证据见协作树交接。
+
+### 非目标与边界
+
+- 不改 SSE 事件名、字段、事件 ID 语义、正常超限淘汰、缓冲上限或旧账号/私库授权、UTF-8；不改 schema、依赖、
+  冻结契约、OpenAPI 或测试基线。
+- 不合并、不 push；KBC-04 继续暂停推广。
