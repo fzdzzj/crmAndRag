@@ -173,6 +173,21 @@ public class AiChatStreamLifecycle {
   }
 
   /**
+   * 发送带续传缓冲的业务事件；发送失败时由统一守卫核验归属、认领终态或保留失败帧，供直写出入口使用。
+   *
+   * @return 发送成功，或失败来自已被替换的连接（失败帧留待续传交付）
+   */
+  public boolean sendBufferedEvent(
+      AiStreamRegistry.ActiveStream activeStream, String event, String data) {
+    return finalizer.sendBufferedEvent(activeStream, event, data);
+  }
+
+  /** 起始事件写失败已由守卫认领终态时的收尾入口：保留终态重放索引并删除空占位消息。 */
+  public void finishInitialWriteFailure(AiStreamRegistry.ActiveStream activeStream) {
+    finalizer.finishInitialWriteFailure(activeStream);
+  }
+
+  /**
    * 解析 LLM 流式超时秒数：缺省 / 无效（{@code null} 或 {@code <=0}）一律回落默认 60s。注意 {@code <=0} 不是「不限」——反应式 {@code
    * .timeout} 是流式路唯一超时保护，配 0 会让每条流刚订阅即超时。
    */
@@ -253,6 +268,11 @@ public class AiChatStreamLifecycle {
   /** 客户端断开或超时兜底清理（委托 {@link AiChatStreamErrorRecovery}，公共 API 不变）。 */
   public void cleanup(AiStreamRegistry.ActiveStream activeStream, String reason) {
     errorRecovery.cleanup(activeStream, reason);
+  }
+
+  /** 已在同一连接/续传同步边界内认领终态后的断开清理（避免再次抢占终态）。 */
+  public void cleanupClaimed(AiStreamRegistry.ActiveStream activeStream, String reason) {
+    errorRecovery.cleanupClaimed(activeStream, reason);
   }
 
   /** 发送 SSE 心跳（包内入口，委托 {@link AiChatStreamFinalizer}）。 */

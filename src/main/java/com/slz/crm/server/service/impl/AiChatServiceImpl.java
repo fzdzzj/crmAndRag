@@ -147,7 +147,8 @@ public class AiChatServiceImpl implements AiChatService {
           requestedSessionId,
           aiSessionService,
           aiStreamRegistry,
-          eventWriter)) {
+          eventWriter,
+          AiChatEmitterCallbacks.binder(streamLifecycle))) {
         return;
       }
 
@@ -220,6 +221,7 @@ public class AiChatServiceImpl implements AiChatService {
   }
 
   /** 持有接管锁后的主链路：构建消息与检索上下文 → 落库占位 → 注册活跃流 → 订阅模型流式输出 */
+  @SuppressWarnings("PMD.OnlyOneReturn") // 起始事件写失败已认领终态时必须跳过模型订阅，只保留终态重放。
   private void dispatchChatStream(
       RoleAO currentUser,
       AssistantChatRequest request,
@@ -271,28 +273,37 @@ public class AiChatServiceImpl implements AiChatService {
           new AiStreamRegistry.ActiveStream(
               finalSessionId, emitter, java.util.UUID.randomUUID().toString());
       activeStream.setAssistantMessageId(assistantMessage.getId());
-      eventWriter.sendBufferedEvent(
-          activeStream,
-          "start",
-          eventWriter.toStartJson(
-              String.valueOf(finalSessionId),
-              assistantMessage.getId(),
-              activeStream.getGenerationId()));
-      eventWriter.sendBufferedEvent(
-          activeStream,
-          "meta",
-          eventWriter.toMetaJson(
-              resolveProvider(),
-              resolveModelName(),
-              request.useKnowledgeBase(),
-              request.thinking()));
+      boolean startSent =
+          streamLifecycle.sendBufferedEvent(
+              activeStream,
+              "start",
+              eventWriter.toStartJson(
+                  String.valueOf(finalSessionId),
+                  assistantMessage.getId(),
+                  activeStream.getGenerationId()));
+      boolean metaSent =
+          startSent
+              && streamLifecycle.sendBufferedEvent(
+                  activeStream,
+                  "meta",
+                  eventWriter.toMetaJson(
+                      resolveProvider(),
+                      resolveModelName(),
+                      request.useKnowledgeBase(),
+                      request.thinking()));
       // add-source-citation-and-dashboard 任务 1.1：检索完成后、答案生成前发射 SOURCES 事件
       // （冻结顺序 start→meta→sources?，业务事件带 SSE id 进重放缓冲）；双源合并列表原样经 toSourcesJson 序列化。
-      if (retrieval.hasSources()) {
-        eventWriter.sendBufferedEvent(
-            activeStream,
-            SseEventName.SOURCES.wireName(),
-            eventWriter.toSourcesJson(retrieval.sources()));
+      boolean sourcesSent =
+          !metaSent
+              || !retrieval.hasSources()
+              || streamLifecycle.sendBufferedEvent(
+                  activeStream,
+                  SseEventName.SOURCES.wireName(),
+                  eventWriter.toSourcesJson(retrieval.sources()));
+      // 起始出站写失败已经由统一守卫认领终态：保留 generation 供 Last-Event-ID 终态重放，不启动模型。
+      if (!startSent || !metaSent || !sourcesSent) {
+        streamLifecycle.finishInitialWriteFailure(activeStream);
+        return;
       }
 
       List<ToolCallback> toolCallbacks = permittedToolCallbacks(currentUser);
@@ -307,9 +318,7 @@ public class AiChatServiceImpl implements AiChatService {
               request.thinking()));
       activeStream.setSources(retrieval.sources());
       aiStreamRegistry.register(finalSessionId, activeStream);
-      emitter.onCompletion(() -> streamLifecycle.cleanup(activeStream, "onCompletion"));
-      emitter.onTimeout(() -> streamLifecycle.cleanup(activeStream, "onTimeout"));
-      emitter.onError(error -> streamLifecycle.cleanup(activeStream, "onError"));
+      AiChatEmitterCallbacks.bind(activeStream, emitter, streamLifecycle);
       generateTitleAsync(finalSessionId, userId, message, needTitle, activeStream);
       if (activeStream.isFinished()) {
         assistantMessageStore.deleteIfEmpty(activeStream.getAssistantMessageId());
@@ -323,15 +332,19 @@ public class AiChatServiceImpl implements AiChatService {
   }
 
   /**
-   * 用户身份快照（add-customer-semantic-retrieval 任务 3.2）：userId/roleId/deptId 任一缺失返回 null
-   * （业务检索段跳过，主答走纯知识库路径）；dataScope 由业务检索实现内现查（getHighestDataScopeLevel 同源）。
+   * 用户身份快照（add-customer-semantic-retrieval 任务 3.2）：userId/roleId/deptId 任一缺失或非正数返回
+   * null（业务检索段跳过，主答走纯知识库路径；缺部门旧账号由知识库检索侧按无授权上下文安全降级）； dataScope 由业务检索实现内现查（getHighestDataScopeLevel
+   * 同源）。
    */
   private UserContext toUserContext(RoleAO user) {
     UserContext result;
     if (user == null
         || user.getId() == null
+        || user.getId() <= 0
         || user.getRoleId() == null
-        || user.getDeptId() == null) {
+        || user.getRoleId() <= 0
+        || user.getDeptId() == null
+        || user.getDeptId() <= 0) {
       result = null;
     } else {
       result =
@@ -356,7 +369,8 @@ public class AiChatServiceImpl implements AiChatService {
           if (title != null && !title.isBlank()) {
             aiSessionService.updateTitle(sessionId, userId, title);
             if (!activeStream.isFinished()) {
-              eventWriter.sendBufferedEvent(activeStream, "title", eventWriter.toTitleJson(title));
+              streamLifecycle.sendBufferedEvent(
+                  activeStream, "title", eventWriter.toTitleJson(title));
             }
           }
         },

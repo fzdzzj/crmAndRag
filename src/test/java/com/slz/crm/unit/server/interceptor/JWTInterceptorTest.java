@@ -3,15 +3,20 @@ package com.slz.crm.unit.server.interceptor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.slz.crm.common.enumeration.DataScopeLevel;
 import com.slz.crm.common.enumeration.ErrorCode;
 import com.slz.crm.common.exiception.BaseException;
 import com.slz.crm.common.untils.BaseUnit;
 import com.slz.crm.common.untils.JwtUntil;
+import com.slz.crm.platform.contract.UserContext;
+import com.slz.crm.platform.contract.UserContextHolder;
+import com.slz.crm.pojo.ao.RoleAO;
 import com.slz.crm.pojo.entity.UserEntity;
 import com.slz.crm.server.interceptor.JWTInterceptor;
 import com.slz.crm.server.mapper.UserMapper;
@@ -41,6 +46,8 @@ class JWTInterceptorTest {
 
   @BeforeEach
   void setUp() {
+    BaseUnit.removeCurrentId();
+    UserContextHolder.clear();
     jwtInterceptor = new JWTInterceptor();
     JwtProperties properties = mock(JwtProperties.class);
     when(properties.getTokenName()).thenReturn("token");
@@ -57,6 +64,7 @@ class JWTInterceptorTest {
   @AfterEach
   void tearDown() {
     BaseUnit.removeCurrentId();
+    UserContextHolder.clear();
   }
 
   @Test
@@ -122,6 +130,8 @@ class JWTInterceptorTest {
     UserEntity user = new UserEntity();
     user.setId(101L);
     user.setRoleId(3L);
+    user.setDeptId(7L);
+    user.setRealName("测试用户");
     user.setStatus(1);
     when(userMapper.selectById(101L)).thenReturn(user);
 
@@ -135,6 +145,147 @@ class JWTInterceptorTest {
     assertNotNull(BaseUnit.getCurrentRole());
     assertEquals(101L, BaseUnit.getCurrentRole().getId());
     assertEquals(3L, BaseUnit.getCurrentRole().getRoleId());
+    assertEquals(7L, BaseUnit.getCurrentRole().getDeptId());
+    assertEquals(
+        new UserContext(101L, 3L, 7L, DataScopeLevel.NONE, "测试用户"), UserContextHolder.current());
+  }
+
+  @Test
+  @DisplayName("有效旧账号缺部门或部门无效时仍保留 CRM 角色，但不伪造 UserContext")
+  void validTokenWithMissingOrInvalidDeptKeepsRoleButSkipsUserContext() throws Exception {
+    Long[] deptIds = {null, 0L, -7L};
+    for (Long deptId : deptIds) {
+      BaseUnit.removeCurrentId();
+      UserContextHolder.clear();
+      String token = generateToken(106L);
+      UserEntity user = new UserEntity();
+      user.setId(106L);
+      user.setRoleId(3L);
+      user.setDeptId(deptId);
+      user.setRealName("旧账号");
+      user.setStatus(1);
+      when(userMapper.selectById(106L)).thenReturn(user);
+
+      MockHttpServletRequest request = new MockHttpServletRequest("GET", "/customer/company");
+      request.addHeader("token", token);
+
+      assertTrue(jwtInterceptor.preHandle(request, new MockHttpServletResponse(), dummyHandler()));
+      assertNotNull(BaseUnit.getCurrentRole());
+      assertEquals(106L, BaseUnit.getCurrentRole().getId());
+      assertEquals(3L, BaseUnit.getCurrentRole().getRoleId());
+      assertEquals(deptId, BaseUnit.getCurrentRole().getDeptId());
+      assertNull(UserContextHolder.current());
+    }
+  }
+
+  @Test
+  @DisplayName("管理员旧账号缺部门仍保留 roleId=1，原超管判定不受影响")
+  void adminWithoutDeptKeepsAdminRoleWithoutInvalidUserContext() throws Exception {
+    String token = generateToken(107L);
+    UserEntity user = new UserEntity();
+    user.setId(107L);
+    user.setRoleId(1L);
+    user.setDeptId(null);
+    user.setRealName("旧管理员");
+    user.setStatus(1);
+    when(userMapper.selectById(107L)).thenReturn(user);
+
+    MockHttpServletRequest request = new MockHttpServletRequest("GET", "/permission/list");
+    request.addHeader("token", token);
+
+    assertTrue(jwtInterceptor.preHandle(request, new MockHttpServletResponse(), dummyHandler()));
+    assertEquals(1L, BaseUnit.getCurrentRole().getRoleId());
+    assertNull(UserContextHolder.current());
+  }
+
+  @Test
+  @DisplayName("真实无效 Token 与不存在用户认证失败时清理已残留的两套身份")
+  void invalidTokenAndMissingUserClearStaleIdentity() {
+    seedStaleIdentity();
+    String wrongSecretToken =
+        JwtUntil.createJWT(
+            "wrong-secret-key-0123456789abcdef-0123456789", 3_600_000L, Map.of("userID", 101L));
+    MockHttpServletRequest invalidRequest = new MockHttpServletRequest("GET", "/customer/company");
+    invalidRequest.addHeader("token", wrongSecretToken);
+
+    BaseException invalid =
+        assertThrows(
+            BaseException.class,
+            () ->
+                jwtInterceptor.preHandle(
+                    invalidRequest, new MockHttpServletResponse(), dummyHandler()));
+    assertEquals(ErrorCode.TOKEN_INVALID.getCode(), invalid.getCode());
+    assertNull(BaseUnit.getCurrentRole());
+    assertNull(UserContextHolder.current());
+
+    seedStaleIdentity();
+    when(userMapper.selectById(999L)).thenReturn(null);
+    MockHttpServletRequest missingUserRequest =
+        new MockHttpServletRequest("GET", "/customer/company");
+    missingUserRequest.addHeader("token", generateToken(999L));
+
+    BaseException missingUser =
+        assertThrows(
+            BaseException.class,
+            () ->
+                jwtInterceptor.preHandle(
+                    missingUserRequest, new MockHttpServletResponse(), dummyHandler()));
+    assertEquals(ErrorCode.TOKEN_INVALID.getCode(), missingUser.getCode());
+    assertNull(BaseUnit.getCurrentRole());
+    assertNull(UserContextHolder.current());
+  }
+
+  @Test
+  @DisplayName("同一请求线程切换正常部门与缺部门账号时不会遗留上一位用户的 UserContext")
+  void sameThreadSwitchBetweenNormalAndMissingDeptAccountsClearsIdentity() throws Exception {
+    String normalToken = generateToken(108L);
+    UserEntity normal = new UserEntity();
+    normal.setId(108L);
+    normal.setRoleId(3L);
+    normal.setDeptId(7L);
+    normal.setRealName("正常账号");
+    normal.setStatus(1);
+    when(userMapper.selectById(108L)).thenReturn(normal);
+    String legacyToken = generateToken(109L);
+    UserEntity legacy = new UserEntity();
+    legacy.setId(109L);
+    legacy.setRoleId(4L);
+    legacy.setDeptId(null);
+    legacy.setRealName("旧账号");
+    legacy.setStatus(1);
+    when(userMapper.selectById(109L)).thenReturn(legacy);
+
+    MockHttpServletRequest first = new MockHttpServletRequest("GET", "/customer/company");
+    first.addHeader("token", normalToken);
+    assertTrue(jwtInterceptor.preHandle(first, new MockHttpServletResponse(), dummyHandler()));
+    assertNotNull(UserContextHolder.current());
+    assertEquals("正常账号", UserContextHolder.current().displayName());
+    jwtInterceptor.afterCompletion(first, new MockHttpServletResponse(), dummyHandler(), null);
+
+    MockHttpServletRequest second = new MockHttpServletRequest("GET", "/customer/company");
+    second.addHeader("token", legacyToken);
+    assertTrue(jwtInterceptor.preHandle(second, new MockHttpServletResponse(), dummyHandler()));
+    assertEquals(4L, BaseUnit.getCurrentRole().getRoleId());
+    assertNull(UserContextHolder.current());
+    jwtInterceptor.afterCompletion(second, new MockHttpServletResponse(), dummyHandler(), null);
+    assertNull(BaseUnit.getCurrentRole());
+    assertNull(UserContextHolder.current());
+  }
+
+  @Test
+  @DisplayName("请求结束后同时清理论坛线程与契约身份，避免复用线程串号")
+  void completionShouldClearBothIdentityContexts() throws Exception {
+    BaseUnit.setCurrentRole(new com.slz.crm.pojo.ao.RoleAO());
+    UserContextHolder.set(new UserContext(101L, 3L, 7L, DataScopeLevel.NONE, "测试用户"));
+
+    jwtInterceptor.afterCompletion(
+        new MockHttpServletRequest("GET", "/customer/company"),
+        new MockHttpServletResponse(),
+        dummyHandler(),
+        null);
+
+    assertTrue(BaseUnit.getCurrentRole() == null);
+    assertTrue(UserContextHolder.current() == null);
   }
 
   @Test
@@ -219,6 +370,14 @@ class JWTInterceptorTest {
 
   private String generateToken(Long userId) {
     return JwtUntil.createJWT(TEST_SECRET, 3_600_000L, Map.of("userID", userId));
+  }
+
+  private void seedStaleIdentity() {
+    RoleAO stale = new RoleAO();
+    stale.setId(100L);
+    stale.setRoleId(3L);
+    BaseUnit.setCurrentRole(stale);
+    UserContextHolder.set(new UserContext(100L, 3L, 7L, DataScopeLevel.NONE, "残留身份"));
   }
 
   private HandlerMethod dummyHandler() throws NoSuchMethodException {

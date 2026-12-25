@@ -83,6 +83,12 @@ public class AiStreamRegistry {
     return removed;
   }
 
+  /** 仅保留终态重放索引：注册 generation 后立即移出活跃表并标记 completed。 */
+  public void retainForTerminalReplay(ActiveStream stream) {
+    register(stream.getSessionId(), stream);
+    remove(stream.getSessionId(), stream);
+  }
+
   /** 活跃流上下文 */
   public static class ActiveStream {
     /** Flux 订阅句柄（dispose 终止 LLM 流） */
@@ -270,7 +276,7 @@ public class AiStreamRegistry {
     }
 
     /** 抢占完成标记（仅第一个调用者成功） */
-    public boolean tryMarkFinished() {
+    public synchronized boolean tryMarkFinished() {
       boolean claimed = finished.compareAndSet(false, true);
       if (claimed) {
         stopHeartbeat();

@@ -1,21 +1,28 @@
 package com.slz.crm.unit.server.interceptor;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.slz.crm.common.annotation.RequirePermission;
+import com.slz.crm.common.enumeration.PermissionOperates;
 import com.slz.crm.common.exiception.BaseException;
 import com.slz.crm.common.untils.BaseUnit;
+import com.slz.crm.platform.contract.UserContextHolder;
 import com.slz.crm.pojo.ao.RoleAO;
+import com.slz.crm.pojo.entity.PermissionsEntity;
 import com.slz.crm.pojo.vo.UserVO;
 import com.slz.crm.server.interceptor.JWTInterceptor;
 import com.slz.crm.server.interceptor.PermissionsInterceptor;
 import com.slz.crm.server.properties.JwtProperties;
 import com.slz.crm.server.service.PermissionService;
 import com.slz.crm.server.service.UserService;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -34,6 +41,7 @@ class PermissionsInterceptorTest {
   @AfterEach
   void cleanUpContext() {
     BaseUnit.removeCurrentId();
+    UserContextHolder.clear();
   }
 
   @Test
@@ -69,6 +77,74 @@ class PermissionsInterceptorTest {
                 handlerMethod()));
 
     Mockito.verify(userService).getById(9L);
+  }
+
+  @Test
+  void missingDeptNormalUserStillRunsOriginalRolePermissionAllowAndDeny() throws Exception {
+    UserService userService = mock(UserService.class);
+    PermissionService permissionService = mock(PermissionService.class);
+    UserVO activeLegacy = new UserVO();
+    activeLegacy.setId(75L);
+    activeLegacy.setRoleId(3L);
+    activeLegacy.setDeptId(null);
+    activeLegacy.setStatus(1);
+    when(userService.getById(75L)).thenReturn(activeLegacy);
+    PermissionsEntity allow = new PermissionsEntity();
+    allow.setId(PermissionOperates.SYSTEM_ASSIGN_PERMISSION.getId());
+    when(permissionService.getPermissionList(3L)).thenReturn(List.of(allow));
+    setField("userService", userService);
+    setField("permissionService", permissionService);
+
+    RoleAO role = new RoleAO();
+    role.setId(75L);
+    role.setRoleId(3L);
+    BaseUnit.setCurrentRole(role);
+    assertTrue(
+        interceptor.preHandle(
+            new MockHttpServletRequest("GET", "/permission/list"),
+            new MockHttpServletResponse(),
+            securedHandler()));
+    assertNull(BaseUnit.getCurrentRole().getDeptId());
+
+    when(permissionService.getPermissionList(3L)).thenReturn(List.of());
+    RoleAO deniedRole = new RoleAO();
+    deniedRole.setId(75L);
+    deniedRole.setRoleId(3L);
+    BaseUnit.setCurrentRole(deniedRole);
+    BaseException denied =
+        assertThrows(
+            BaseException.class,
+            () ->
+                interceptor.preHandle(
+                    new MockHttpServletRequest("GET", "/permission/list"),
+                    new MockHttpServletResponse(),
+                    securedHandler()));
+    assertEquals(12002, denied.getCode());
+  }
+
+  @Test
+  void missingDeptAdminKeepsAdminBypassWithoutPermissionLookup() throws Exception {
+    UserService userService = mock(UserService.class);
+    PermissionService permissionService = mock(PermissionService.class);
+    UserVO adminLegacy = new UserVO();
+    adminLegacy.setId(1L);
+    adminLegacy.setRoleId(1L);
+    adminLegacy.setDeptId(null);
+    adminLegacy.setStatus(1);
+    when(userService.getById(1L)).thenReturn(adminLegacy);
+    setField("userService", userService);
+    setField("permissionService", permissionService);
+
+    RoleAO role = new RoleAO();
+    role.setId(1L);
+    role.setRoleId(1L);
+    BaseUnit.setCurrentRole(role);
+    assertTrue(
+        interceptor.preHandle(
+            new MockHttpServletRequest("GET", "/permission/list"),
+            new MockHttpServletResponse(),
+            securedHandler()));
+    verifyNoInteractions(permissionService);
   }
 
   /**
@@ -147,5 +223,12 @@ class PermissionsInterceptorTest {
 
   private HandlerMethod handlerMethod() throws NoSuchMethodException {
     return new HandlerMethod(new Object(), Object.class.getDeclaredMethod("toString"));
+  }
+
+  @RequirePermission(PermissionOperates.SYSTEM_ASSIGN_PERMISSION)
+  void securedEndpoint() {}
+
+  private HandlerMethod securedHandler() throws NoSuchMethodException {
+    return new HandlerMethod(this, getClass().getDeclaredMethod("securedEndpoint"));
   }
 }
