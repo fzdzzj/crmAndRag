@@ -254,23 +254,19 @@ class AiChatStreamFinalizer {
 
   private SelfRagResult applySelfRag(
       String content, List<SourceReference> sources, List<Integer> citations) {
-    SelfRagResult result = null;
-    if (sources != null && !sources.isEmpty() && reflectorSupplier != null) {
-      SelfRagReflector reflector = reflectorSupplier.get();
-      if (reflector != null) {
-        result = reflector.reflect(content, sources, citations);
-      }
-    }
-    if (result == null) {
-      result = new SelfRagResult(content, citations);
-    }
-    return result;
+    SelfRagReflector reflector =
+        sources != null && !sources.isEmpty() && reflectorSupplier != null
+            ? reflectorSupplier.get()
+            : null;
+    SelfRagResult result =
+        reflector == null ? null : reflector.reflect(content, sources, citations);
+    return result == null ? new SelfRagResult(content, citations) : result;
   }
 
   @SuppressWarnings("PMD.OnlyOneReturn")
   // OnlyOneReturn 豁免理由（tighten-pmd-residual-325 任务 6.2）：流正常完成收尾里的三处守卫式早返回
-  // （被接管 / 思考结束事件发送失败 / references 事件发送失败）均需跳过后续落库与注册表清理，
-  // 拆分后无法在不引入贯穿全流程的完成标志的前提下等价合并为单出口（Q7 拍板口径）。
+  // （被接管 / 思考结束事件发送失败 / references 事件发送失败）均需跳过后续落库与指标完成，
+  // 最终由 finally 统一清理未完成的订阅（失败出口）与活跃流注册表。
   void finishStreamNormally(
       AiStreamRegistry.ActiveStream activeStream,
       AiChatStreamContext context,
@@ -282,59 +278,68 @@ class AiChatStreamFinalizer {
       finishSuperseded(activeStream);
       return;
     }
-    if (activeStream.tryMarkFinished()) {
-      if (context.thinking()
-          && thinkingFinished.compareAndSet(false, true)
-          && !sendBufferedEvent(activeStream, "thinking", eventWriter.toThinkingJson("", true))) {
-        return;
+    boolean completed = false;
+    try {
+      if (activeStream.tryMarkFinished()) {
+        if (context.thinking()
+            && thinkingFinished.compareAndSet(false, true)
+            && !sendBufferedEvent(activeStream, "thinking", eventWriter.toThinkingJson("", true))) {
+          return;
+        }
+        List<AiReferenceCollector.Reference> references =
+            context.referenceCollector().getReferences();
+        Usage usage = usageHolder[0];
+        String content = activeStream.getPartialAnswer().toString();
+        List<SourceReference> sources = activeStream.getSources();
+        // fix-citation-alignment 任务 2.1：落库/citations 前对齐编号（不回放已流出 SSE token）
+        // fix-citation-threshold-config 任务 1.2：阈值从动态配置实时解析（缺失/越界回落默认常量）
+        content = CitationAligner.align(content, sources, resolveCitationThresholds()).text();
+        List<Integer> citations = extractCitations(content, sources);
+        // add-self-rag-reflection 任务 1.1：生成侧反思校验与过滤（触发前提 hasSources）
+        SelfRagResult reflected = applySelfRag(content, sources, citations);
+        content = reflected.answer();
+        citations = reflected.citations();
+        if (!references.isEmpty()
+            && !sendBufferedEvent(
+                activeStream, "references", eventWriter.toReferencesJson(references, citations))) {
+          return;
+        }
+        persistAssistantMessage(
+            activeStream,
+            content,
+            eventWriter.toAuditJson(
+                effectiveModel,
+                promptService.getPromptVersion(),
+                promptService.getPromptSource().name(),
+                System.currentTimeMillis() - context.roundStart(),
+                usage,
+                references,
+                sources,
+                citations),
+            usage,
+            false);
+        recordTokenUsage(activeStream, effectiveModel, usage);
+        AiMemoryOrchestrator memoryOrchestrator = memoryOrchestratorSupplier.get();
+        if (memoryOrchestrator != null && !content.isBlank()) {
+          memoryOrchestrator.onRoundCompleted(
+              sessionId,
+              context.currentUser() == null ? null : context.currentUser().getId(),
+              lastUserMessage(context.messages()),
+              content);
+        }
+        if (sendBufferedEvent(
+            activeStream, "done", eventWriter.toDoneJson(String.valueOf(sessionId), usage))) {
+          metrics.recordCompleted(activeStream, effectiveModel, context.fallback());
+          completeEmitter(activeStream);
+          completed = true;
+        }
+      } else {
+        completed = true;
       }
-      List<AiReferenceCollector.Reference> references =
-          context.referenceCollector().getReferences();
-      Usage usage = usageHolder[0];
-      String content = activeStream.getPartialAnswer().toString();
-      List<SourceReference> sources = activeStream.getSources();
-      // fix-citation-alignment 任务 2.1：落库/citations 前对齐编号（不回放已流出 SSE token）
-      // fix-citation-threshold-config 任务 1.2：阈值从动态配置实时解析（缺失/越界回落默认常量）
-      CitationAligner.Alignment aligned =
-          CitationAligner.align(content, sources, resolveCitationThresholds());
-      content = aligned.text();
-      List<Integer> citations = extractCitations(content, sources);
-      // add-self-rag-reflection 任务 1.1：生成侧反思校验与过滤（触发前提 hasSources）
-      SelfRagResult reflected = applySelfRag(content, sources, citations);
-      content = reflected.answer();
-      citations = reflected.citations();
-      if (!references.isEmpty()
-          && !sendBufferedEvent(
-              activeStream, "references", eventWriter.toReferencesJson(references, citations))) {
-        return;
+    } finally {
+      if (!completed) {
+        disposeSubscription(activeStream);
       }
-      String auditPayload =
-          eventWriter.toAuditJson(
-              effectiveModel,
-              promptService.getPromptVersion(),
-              promptService.getPromptSource().name(),
-              System.currentTimeMillis() - context.roundStart(),
-              usage,
-              references,
-              sources,
-              citations);
-      persistAssistantMessage(activeStream, content, auditPayload, usage, false);
-      recordTokenUsage(activeStream, effectiveModel, usage);
-      AiMemoryOrchestrator memoryOrchestrator = memoryOrchestratorSupplier.get();
-      if (memoryOrchestrator != null && !content.isBlank()) {
-        memoryOrchestrator.onRoundCompleted(
-            sessionId,
-            context.currentUser() == null ? null : context.currentUser().getId(),
-            lastUserMessage(context.messages()),
-            content);
-      }
-      if (sendBufferedEvent(
-          activeStream, "done", eventWriter.toDoneJson(String.valueOf(sessionId), usage))) {
-        metrics.recordCompleted(activeStream, effectiveModel, context.fallback());
-        completeEmitter(activeStream);
-      }
-      aiStreamRegistry.remove(sessionId, activeStream);
-    } else {
       aiStreamRegistry.remove(sessionId, activeStream);
     }
   }

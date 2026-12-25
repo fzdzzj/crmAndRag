@@ -180,3 +180,30 @@
 - 不改 SSE 事件名、字段、事件 ID 语义、正常超限淘汰、缓冲上限或旧账号/私库授权、UTF-8；不改 schema、依赖、
   冻结契约、OpenAPI 或测试基线。
 - 不合并、不 push；KBC-04 继续暂停推广。
+
+## 补修：正常收尾认领终态后最终事件写失败清理（sse-final-event-cleanup）
+
+### 背景
+
+终审探针 `FinishedStreamSendFailureProbe` 在 `1a88e8bc` 上发现：`AiChatStreamFinalizer.finishStreamNormally`
+在发送最后的 `thinking(finished=true)`、`references`、`done` 前已调用 `tryMarkFinished()` 认领终态；随后
+`thinking` 或 `references` 写失败时，`AiChatSendFailureGuard` 因 `tryMarkFinished()` 返回 false 而不执行
+`disposeSubscription` 与 `registry.remove`，`finishStreamNormally` 又直接早返回跳过尾部 `aiStreamRegistry.remove`，
+导致订阅未释放、活跃流残留；`done` 写失败虽走过尾部 `remove`，但也漏掉 `disposeSubscription`。
+
+### 变更
+
+- `AiChatStreamFinalizer.finishStreamNormally` 在认领终态后以 `try/finally` 收尾：仅在 `done` 发送成功并完成
+  emitter 时记 `completed=true`，否则（`thinking(finished=true)`、`references`、`done` 任一写失败或异常退出）
+  释放订阅一次；无论成功或失败均按 `ActiveStream` 条件移除注册表。正常完成路径仍保持 `disposeCalls=0`。
+- `AiChatSendFailureResumeRaceTest` 新增 5 条回归，覆盖 `thinking(finished)` / `references` / `done` 写失败、
+  正常完成与重复回调、`ActiveStream` 条件移除、原重放窗口事件 ID 与顺序完整以及旧连接迟到心跳失败隔离。
+- 补正本卡 `tasks.md` 最早 8 项的逐条证据留痕；在新最终 SHA 上复跑四个归档探针、`FinishedStreamSendFailureProbe`、
+  定向生命周期回归、隔离 MySQL + 回环模型真实 HTTP 验收、全量 `merge-gate.sh --with-verify`、双树机械核对与
+  冻结面检查。
+
+### 非目标与边界
+
+- 不改 SSE 事件名、字段、事件 ID 语义、缓冲上限、旧账号/私库授权或 UTF-8；不改 schema、依赖、冻结契约、
+  OpenAPI 或测试基线。
+- 不合并、不 push；KBC-04 继续暂停推广。
