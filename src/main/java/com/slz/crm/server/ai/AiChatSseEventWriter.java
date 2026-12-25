@@ -44,8 +44,12 @@ public class AiChatSseEventWriter {
       eventId = activeStream.getEventBuffer().nextEventId();
       emitter = activeStream.getEmitter();
       sent = sendEvent(emitter, event, data, eventId);
-      // 失败帧也要先占用缓冲顺序；若续传先接管，重放会把它交给新连接。
-      activeStream.getEventBuffer().append(eventId, event, data);
+      if (sent) {
+        activeStream.getEventBuffer().append(eventId, event, data);
+      } else {
+        // 失败帧先暂存，不挤掉仍在重放窗口里的旧事件；续传先接管时按 Last-Event-ID 重放。
+        activeStream.getEventBuffer().appendPendingFailure(eventId, event, data);
+      }
     }
     if (sent) {
       lastBufferedSendFailure.remove();
@@ -79,6 +83,11 @@ public class AiChatSseEventWriter {
   public boolean resume(
       AiStreamRegistry.ActiveStream activeStream, SseEmitter emitter, String lastEventId) {
     synchronized (activeStream) {
+      boolean terminal = activeStream.isFinished();
+      if (terminal) {
+        // 终态已被当前连接认领：待判定的失败帧不进入重放窗口。
+        activeStream.getEventBuffer().discardPendingFailures();
+      }
       boolean result = true;
       for (AiSseEventBuffer.BufferedEvent event :
           activeStream.getEventBuffer().eventsAfter(lastEventId)) {
@@ -88,9 +97,11 @@ public class AiChatSseEventWriter {
         }
       }
       if (result) {
-        if (activeStream.isFinished()) {
+        if (terminal) {
           completeQuietly(emitter);
         } else {
+          // 续传先接管：失败帧成为已提交缓冲事件，仍受既有条数/字节上限约束。
+          activeStream.getEventBuffer().commitPendingFailures();
           SseEmitter previous = activeStream.attachResumeEmitter(emitter);
           completeQuietly(previous);
         }

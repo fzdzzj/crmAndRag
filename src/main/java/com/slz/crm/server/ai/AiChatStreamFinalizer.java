@@ -95,6 +95,14 @@ class AiChatStreamFinalizer {
     return sendFailureGuard.sendBufferedEvent(eventWriter, activeStream, event, data);
   }
 
+  /** 起始事件写失败已由守卫认领终态：保留 generation 供 Last-Event-ID 终态重放，并删除空占位消息。 */
+  void finishInitialWriteFailure(AiStreamRegistry.ActiveStream activeStream) {
+    if (activeStream.isFinished()) {
+      aiStreamRegistry.retainForTerminalReplay(activeStream);
+      assistantMessageStore.deleteIfEmpty(activeStream.getAssistantMessageId());
+    }
+  }
+
   /** 发送 SSE comment 心跳；失败清理活跃流。 */
   void sendHeartbeat(AiStreamRegistry.ActiveStream activeStream) {
     SseEmitter emitter;

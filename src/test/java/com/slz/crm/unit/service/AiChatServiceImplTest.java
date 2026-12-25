@@ -1167,6 +1167,159 @@ class AiChatServiceImplTest {
     verify(assistantMessageStore).complete(eq(88L), eq("答案"), any(), eq(0));
   }
 
+  @Test
+  void doStreamChat_startSendFailureClaimsTerminalWithoutStartingModel() throws Exception {
+    AiStreamRegistry registry = new AiStreamRegistry();
+    useRegistry(registry);
+    RoleAO currentUser = buildUser(42L);
+    BaseUnit.setCurrentRole(currentUser);
+    stubDispatch(42L, "起始失败", AiChatKnowledgeRetrievalService.RetrievalOutcome.empty());
+    org.mockito.Mockito.doThrow(new IOException("injected start failure"))
+        .when(emitter)
+        .send(any(SseEmitter.SseEventBuilder.class));
+
+    invokeDoStreamChat(currentUser, 9L, "起始失败", emitter);
+
+    AiStreamRegistry.ActiveStream active = capturedActiveStream();
+    assertThat(active.isFinished()).isTrue();
+    assertThat(registry.get(9L)).isNull();
+    assertThat(registry.getByGenerationId(active.getGenerationId())).isSameAs(active);
+    assertThat(registry.getByGenerationId(active.getGenerationId()).isCompleted()).isTrue();
+    assertThat(bufferedEventNames(active)).isEmpty();
+    verify(assistantMessageStore).deleteIfEmpty(9999L);
+    verify(chatClientBuilder, never()).build();
+  }
+
+  @Test
+  void doStreamChat_metaSendFailureKeepsStartAndDoesNotStartModel() throws Exception {
+    AiStreamRegistry registry = new AiStreamRegistry();
+    useRegistry(registry);
+    RoleAO currentUser = buildUser(42L);
+    BaseUnit.setCurrentRole(currentUser);
+    stubDispatch(42L, "元信息失败", AiChatKnowledgeRetrievalService.RetrievalOutcome.empty());
+    org.mockito.Mockito.doNothing()
+        .doThrow(new IOException("injected meta failure"))
+        .when(emitter)
+        .send(any(SseEmitter.SseEventBuilder.class));
+
+    invokeDoStreamChat(currentUser, 9L, "元信息失败", emitter);
+
+    AiStreamRegistry.ActiveStream active = capturedActiveStream();
+    assertThat(active.isFinished()).isTrue();
+    assertThat(registry.get(9L)).isNull();
+    assertThat(registry.getByGenerationId(active.getGenerationId())).isSameAs(active);
+    assertThat(bufferedEventNames(active)).containsExactly("start");
+    assertThat(bufferedEventIds(active)).containsExactly(active.getGenerationId() + ":1");
+    verify(assistantMessageStore).deleteIfEmpty(9999L);
+    verify(chatClientBuilder, never()).build();
+  }
+
+  @Test
+  void doStreamChat_sourcesSendFailureKeepsStartAndMetaWithoutStartingModel() throws Exception {
+    AiStreamRegistry registry = new AiStreamRegistry();
+    useRegistry(registry);
+    RoleAO currentUser = buildUser(42L);
+    BaseUnit.setCurrentRole(currentUser);
+    SourceReference source =
+        new SourceReference("pdf", "hybrid", "A.pdf", "doc-a", "chunk-a", 1, 1, null, "来源片段", 0.9D);
+    stubDispatch(
+        42L, "来源失败", new AiChatKnowledgeRetrievalService.RetrievalOutcome(null, List.of(source)));
+    org.mockito.Mockito.doNothing()
+        .doNothing()
+        .doThrow(new IOException("injected sources failure"))
+        .when(emitter)
+        .send(any(SseEmitter.SseEventBuilder.class));
+
+    invokeDoStreamChat(currentUser, 9L, "来源失败", emitter);
+
+    AiStreamRegistry.ActiveStream active = capturedActiveStream();
+    assertThat(active.isFinished()).isTrue();
+    assertThat(registry.get(9L)).isNull();
+    assertThat(registry.getByGenerationId(active.getGenerationId())).isSameAs(active);
+    assertThat(bufferedEventNames(active)).containsExactly("start", "meta");
+    assertThat(bufferedEventIds(active))
+        .containsExactly(active.getGenerationId() + ":1", active.getGenerationId() + ":2");
+    verify(assistantMessageStore).deleteIfEmpty(9999L);
+    verify(chatClientBuilder, never()).build();
+  }
+
+  @Test
+  void titleSendFailureClaimsTerminalAndKeepsEarlierBufferedEvents() throws Exception {
+    AiStreamRegistry registry = new AiStreamRegistry();
+    useRegistry(registry);
+    AiStreamRegistry.ActiveStream active = new AiStreamRegistry.ActiveStream(9L, emitter, "gen-7");
+    Disposable subscription = reactor.core.Disposables.single();
+    active.setSubscription(subscription);
+    registry.register(9L, active);
+    assertThat(streamLifecycle.sendBufferedEvent(active, "delta", eventWriter.toDeltaJson("此前已交付")))
+        .isTrue();
+    org.mockito.Mockito.doThrow(new IOException("injected title failure"))
+        .when(emitter)
+        .send(any(SseEmitter.SseEventBuilder.class));
+    AiChatPromptService promptSpy = org.mockito.Mockito.spy(promptService);
+    ReflectionTestUtils.setField(service, "promptService", promptSpy);
+    doReturn("新标题").when(promptSpy).generateTitle(chatClientBuilder, "你好");
+
+    ReflectionTestUtils.invokeMethod(service, "generateTitleAsync", 9L, 42L, "你好", true, active);
+
+    assertThat(active.isFinished()).isTrue();
+    assertThat(registry.get(9L)).isNull();
+    assertThat(subscription.isDisposed()).isTrue();
+    assertThat(bufferedEventNames(active)).containsExactly("delta");
+    verify(aiSessionService).updateTitle(9L, 42L, "新标题");
+  }
+
+  private void stubDispatch(
+      long userId, String message, AiChatKnowledgeRetrievalService.RetrievalOutcome outcome) {
+    AiSessionEntity session = new AiSessionEntity();
+    session.setId(9L);
+    session.setTitle("已有会话");
+    when(aiRateLimiter.tryAcquire(userId)).thenReturn(true);
+    when(aiSessionService.getOwnedSession(9L, userId)).thenReturn(session);
+    lenient().when(permissionService.getPermissionList(3L)).thenReturn(List.of());
+    lenient()
+        .when(aiToolRegistry.getPermittedToolCallbacks(any(RoleAO.class)))
+        .thenReturn(List.of());
+    AiChatPromptService promptSpy = org.mockito.Mockito.spy(promptService);
+    ReflectionTestUtils.setField(service, "promptService", promptSpy);
+    doReturn(new AiChatPromptService.PreparedTurn(9L, null, false, message))
+        .when(promptSpy)
+        .prepareTurn(9L, message);
+    doReturn(new AiChatPromptService.PreparedMessages(List.of(), false))
+        .when(promptSpy)
+        .buildMessages(eq(9L), any(AiChatPromptService.PreparedTurn.class), any());
+    AiMessageEntity saved = new AiMessageEntity();
+    saved.setId(88L);
+    when(aiMessageService.saveMessage(9L, "user", "text", message, null)).thenReturn(saved);
+    when(knowledgeRetrievalService.retrieve(any(), any(), any(), anyBoolean(), any()))
+        .thenReturn(outcome);
+  }
+
+  private AiStreamRegistry.ActiveStream capturedActiveStream() {
+    org.mockito.ArgumentCaptor<AiStreamRegistry.ActiveStream> captor =
+        org.mockito.ArgumentCaptor.forClass(AiStreamRegistry.ActiveStream.class);
+    verify(eventWriter, org.mockito.Mockito.atLeastOnce())
+        .sendBufferedEvent(captor.capture(), anyString(), anyString());
+    return captor.getValue();
+  }
+
+  private static List<String> bufferedEventIds(AiStreamRegistry.ActiveStream active) {
+    return bufferedEvents(active).stream()
+        .map(event -> (String) ReflectionTestUtils.invokeMethod(event, "eventId"))
+        .toList();
+  }
+
+  private static List<String> bufferedEventNames(AiStreamRegistry.ActiveStream active) {
+    return bufferedEvents(active).stream()
+        .map(event -> (String) ReflectionTestUtils.invokeMethod(event, "eventName"))
+        .toList();
+  }
+
+  private static List<?> bufferedEvents(AiStreamRegistry.ActiveStream active) {
+    Object buffer = ReflectionTestUtils.getField(active, "eventBuffer");
+    return (List<?>) ReflectionTestUtils.invokeMethod(buffer, "eventsAfter", "");
+  }
+
   private RoleAO buildUser(Long id) {
     RoleAO user = new RoleAO();
     user.setId(id);

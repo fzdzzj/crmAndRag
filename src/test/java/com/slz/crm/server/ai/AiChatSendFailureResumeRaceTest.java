@@ -172,6 +172,223 @@ class AiChatSendFailureResumeRaceTest {
     fixture.close();
   }
 
+  @Test
+  void currentFailureNearAndAtCountLimitKeepsEveryRetainedFrame() {
+    for (int retained : new int[] {999, 1000}) {
+      Fixture fixture = new Fixture(new AiChatSseEventWriter());
+      try {
+        FailingEmitter original = new FailingEmitter();
+        RecordingEmitter replacement = new RecordingEmitter();
+        CountingDisposable subscription = new CountingDisposable();
+        AiStreamRegistry.ActiveStream active = fixture.active(original, subscription);
+        for (int i = 1; i < retained; i++) {
+          assertThat(
+                  fixture.finalizer.sendBufferedEvent(
+                      active, "delta", fixture.writer.toDeltaJson("窗口" + i)))
+              .isTrue();
+        }
+        List<String> before = ids(active.getEventBuffer().eventsAfter("gen-7:0"));
+        assertThat(before).hasSize(retained);
+        assertThat(before.get(0)).isEqualTo("gen-7:1");
+        original.failNextSend();
+
+        boolean accepted =
+            fixture.finalizer.sendBufferedEvent(
+                active, "delta", fixture.writer.toDeltaJson("当前连接失败帧"));
+
+        assertThat(accepted).isFalse();
+        assertThat(active.isFinished()).isTrue();
+        assertThat(fixture.registry.get(7L)).isNull();
+        assertThat(subscription.disposeCalls()).isEqualTo(1);
+        assertThat(ids(active.getEventBuffer().eventsAfter("gen-7:0")))
+            .containsExactlyElementsOf(before);
+        assertThat(fixture.writer.resume(active, replacement, "gen-7:0")).isTrue();
+        assertThat(replacement.ids()).containsExactlyElementsOf(before);
+        assertThat(replacement.frames).noneMatch(frame -> frame.contains("当前连接失败帧"));
+        assertThat(replacement.isCompleted()).isTrue();
+        assertThat(subscription.disposeCalls()).isEqualTo(1);
+        assertThat(active.getEmitter()).isSameAs(original);
+      } finally {
+        fixture.close();
+      }
+    }
+  }
+
+  @Test
+  void currentFailureAtByteLimitKeepsEveryRetainedFrame() {
+    Fixture fixture = new Fixture(new AiChatSseEventWriter());
+    FailingEmitter original = new FailingEmitter();
+    RecordingEmitter replacement = new RecordingEmitter();
+    CountingDisposable subscription = new CountingDisposable();
+    AiStreamRegistry.ActiveStream active = fixture.active(original, subscription);
+    for (int i = 0; i < 5; i++) {
+      assertThat(
+              fixture.finalizer.sendBufferedEvent(
+                  active, "delta", fixture.writer.toDeltaJson("x".repeat(60_000))))
+          .isTrue();
+    }
+    List<String> before = ids(active.getEventBuffer().eventsAfter("gen-7:1"));
+    assertThat(before).containsExactly("gen-7:3", "gen-7:4", "gen-7:5", "gen-7:6");
+    original.failNextSend();
+
+    boolean accepted =
+        fixture.finalizer.sendBufferedEvent(
+            active, "delta", fixture.writer.toDeltaJson("x".repeat(120_000)));
+
+    assertThat(accepted).isFalse();
+    assertThat(active.isFinished()).isTrue();
+    assertThat(fixture.registry.get(7L)).isNull();
+    assertThat(subscription.disposeCalls()).isEqualTo(1);
+    assertThat(ids(active.getEventBuffer().eventsAfter("gen-7:1")))
+        .containsExactlyElementsOf(before);
+    assertThat(fixture.writer.resume(active, replacement, "gen-7:1")).isTrue();
+    assertThat(replacement.ids()).containsExactlyElementsOf(before);
+    assertThat(replacement.isCompleted()).isTrue();
+    assertThat(subscription.disposeCalls()).isEqualTo(1);
+    fixture.close();
+  }
+
+  @Test
+  void resumeFirstAtCountLimitReplaysFailedFrameOnceAndContinuesGeneration() throws Exception {
+    PausingWriter writer = new PausingWriter();
+    Fixture fixture = new Fixture(writer);
+    FailingEmitter original = new FailingEmitter();
+    RecordingEmitter replacement = new RecordingEmitter();
+    CountingDisposable subscription = new CountingDisposable();
+    AiStreamRegistry.ActiveStream active = fixture.active(original, subscription);
+    for (int i = 1; i < 1000; i++) {
+      assertThat(fixture.finalizer.sendBufferedEvent(active, "delta", writer.toDeltaJson("窗口" + i)))
+          .isTrue();
+    }
+    original.failNextSend();
+    FutureTask<Boolean> failedDelta =
+        new FutureTask<>(
+            () -> fixture.finalizer.sendBufferedEvent(active, "delta", writer.toDeltaJson("失败帧")));
+    Thread writeThread = start(failedDelta, "resume-first-count");
+    assertThat(writer.failureReturned.await(5, TimeUnit.SECONDS)).isTrue();
+    try {
+      assertThat(writer.resume(active, replacement, "gen-7:1")).isTrue();
+      assertThat(replacement.ids()).hasSize(1000);
+      assertThat(replacement.ids().get(0)).isEqualTo("gen-7:2");
+      assertThat(replacement.ids().get(999)).isEqualTo("gen-7:1001");
+      assertThat(replacement.frames.get(999)).contains("失败帧");
+      assertThat(active.getEmitter()).isSameAs(replacement);
+    } finally {
+      writer.releaseFailure.countDown();
+      assertThat(failedDelta.get(5, TimeUnit.SECONDS)).isTrue();
+      writeThread.join(5000);
+    }
+    assertThat(active.isFinished()).isFalse();
+    assertThat(fixture.registry.get(7L)).isSameAs(active);
+    assertThat(subscription.disposeCalls()).isZero();
+    assertThat(replacement.isCompleted()).isFalse();
+    assertThat(fixture.finalizer.sendBufferedEvent(active, "delta", writer.toDeltaJson("后续帧")))
+        .isTrue();
+    assertThat(fixture.finalizer.sendBufferedEvent(active, "done", writer.toDoneJson("7", null)))
+        .isTrue();
+    assertThat(replacement.ids().subList(999, 1002))
+        .containsExactly("gen-7:1001", "gen-7:1002", "gen-7:1003");
+    assertThat(replacement.ids()).filteredOn(id -> id.equals("gen-7:1001")).hasSize(1);
+    assertThat(active.getEventBuffer().eventsAfter("gen-7:1000"))
+        .extracting(AiSseEventBuffer.BufferedEvent::eventId)
+        .containsExactly("gen-7:1001", "gen-7:1002", "gen-7:1003");
+    fixture.close();
+  }
+
+  @Test
+  void resumeFirstAtByteLimitReplaysFailedFrameOnceAndContinuesGeneration() throws Exception {
+    PausingWriter writer = new PausingWriter();
+    Fixture fixture = new Fixture(writer);
+    FailingEmitter original = new FailingEmitter();
+    RecordingEmitter replacement = new RecordingEmitter();
+    CountingDisposable subscription = new CountingDisposable();
+    AiStreamRegistry.ActiveStream active = fixture.active(original, subscription);
+    for (int i = 0; i < 5; i++) {
+      assertThat(
+              fixture.finalizer.sendBufferedEvent(
+                  active, "delta", writer.toDeltaJson("x".repeat(60_000))))
+          .isTrue();
+    }
+    original.failNextSend();
+    FutureTask<Boolean> failedDelta =
+        new FutureTask<>(
+            () ->
+                fixture.finalizer.sendBufferedEvent(
+                    active, "delta", writer.toDeltaJson("x".repeat(120_000))));
+    Thread writeThread = start(failedDelta, "resume-first-bytes");
+    assertThat(writer.failureReturned.await(5, TimeUnit.SECONDS)).isTrue();
+    try {
+      assertThat(writer.resume(active, replacement, "gen-7:1")).isTrue();
+      assertThat(replacement.ids()).containsExactly("gen-7:5", "gen-7:6", "gen-7:7");
+      assertThat(replacement.frames.get(2)).contains("x".repeat(120_000));
+      assertThat(active.getEmitter()).isSameAs(replacement);
+    } finally {
+      writer.releaseFailure.countDown();
+      assertThat(failedDelta.get(5, TimeUnit.SECONDS)).isTrue();
+      writeThread.join(5000);
+    }
+    assertThat(active.isFinished()).isFalse();
+    assertThat(fixture.registry.get(7L)).isSameAs(active);
+    assertThat(subscription.disposeCalls()).isZero();
+    assertThat(replacement.isCompleted()).isFalse();
+    assertThat(fixture.finalizer.sendBufferedEvent(active, "delta", writer.toDeltaJson("后续帧")))
+        .isTrue();
+    assertThat(fixture.finalizer.sendBufferedEvent(active, "done", writer.toDoneJson("7", null)))
+        .isTrue();
+    assertThat(replacement.ids().subList(2, 5)).containsExactly("gen-7:7", "gen-7:8", "gen-7:9");
+    fixture.close();
+  }
+
+  @Test
+  void replayFailureLeavesPendingFailureUncommittedUntilTerminalClaim() throws Exception {
+    PausingWriter writer = new PausingWriter();
+    Fixture fixture = new Fixture(writer);
+    FailingEmitter original = new FailingEmitter();
+    RecordingEmitter replacement = new RecordingEmitter();
+    CountingDisposable subscription = new CountingDisposable();
+    AiStreamRegistry.ActiveStream active = fixture.active(original, subscription);
+    for (int i = 1; i < 1000; i++) {
+      assertThat(fixture.finalizer.sendBufferedEvent(active, "delta", writer.toDeltaJson("窗口" + i)))
+          .isTrue();
+    }
+    List<String> before = ids(active.getEventBuffer().eventsAfter("gen-7:0"));
+    assertThat(before).hasSize(1000);
+    original.failNextSend();
+    FutureTask<Boolean> failedDelta =
+        new FutureTask<>(
+            () -> fixture.finalizer.sendBufferedEvent(active, "delta", writer.toDeltaJson("失败帧")));
+    Thread writeThread = start(failedDelta, "replay-failure");
+    assertThat(writer.failureReturned.await(5, TimeUnit.SECONDS)).isTrue();
+    FailingEmitter badReplay = new FailingEmitter();
+    badReplay.failNextSend();
+    try {
+      assertThat(writer.resume(active, badReplay, "gen-7:0")).isFalse();
+      assertThat(active.isFinished()).isFalse();
+      assertThat(active.getEmitter()).isSameAs(original);
+      assertThat(fixture.registry.get(7L)).isSameAs(active);
+      assertThat(subscription.disposeCalls()).isZero();
+      assertThat(badReplay.isCompleted()).isFalse();
+    } finally {
+      writer.releaseFailure.countDown();
+      assertThat(failedDelta.get(5, TimeUnit.SECONDS)).isFalse();
+      writeThread.join(5000);
+    }
+    assertThat(active.isFinished()).isTrue();
+    assertThat(fixture.registry.get(7L)).isNull();
+    assertThat(subscription.disposeCalls()).isEqualTo(1);
+    assertThat(ids(active.getEventBuffer().eventsAfter("gen-7:0")))
+        .containsExactlyElementsOf(before);
+    assertThat(writer.resume(active, replacement, "gen-7:0")).isTrue();
+    assertThat(replacement.ids()).containsExactlyElementsOf(before);
+    assertThat(replacement.isCompleted()).isTrue();
+    assertThat(subscription.disposeCalls()).isEqualTo(1);
+    fixture.close();
+  }
+
+  private static List<String> ids(List<AiSseEventBuffer.BufferedEvent> events) {
+    return events.stream().map(AiSseEventBuffer.BufferedEvent::eventId).toList();
+  }
+
   private static <T> Thread start(FutureTask<T> task, String name) {
     Thread thread = new Thread(task, name);
     thread.setDaemon(true);
