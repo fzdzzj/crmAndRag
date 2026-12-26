@@ -11,7 +11,6 @@ import com.slz.crm.knowledge.auth.KnowledgeBaseAuthorizationService;
 import com.slz.crm.knowledge.document.DocumentIngestionCommand;
 import com.slz.crm.knowledge.document.DocumentIngestionResult;
 import com.slz.crm.knowledge.document.DocumentIngestionService;
-import com.slz.crm.knowledge.document.ImageAssetCleanup;
 import com.slz.crm.knowledge.entity.KnowledgeBaseEntity;
 import com.slz.crm.knowledge.entity.UploadedFileEntity;
 import com.slz.crm.knowledge.retrieval.KnowledgeRetrievalServiceImpl;
@@ -215,14 +214,8 @@ public class KnowledgeAdminService {
   }
 
   public KnowledgeFileVO getFile(String documentId) {
-    UploadedFileEntity file =
-        uploadedFileMapper.selectOne(
-            new QueryWrapper<UploadedFileEntity>().eq("document_id", documentId));
-    KnowledgeFileVO result = null;
-    if (file != null) {
-      result = KnowledgeAdminResponseMapper.toFileVO(file);
-    }
-    return result;
+    return KnowledgeFileDeletionSupport.readAuthorizedFile(
+        documentId, currentUser(), uploadedFileMapper, knowledgeBaseMapper, authorizationService);
   }
 
   /**
@@ -236,22 +229,15 @@ public class KnowledgeAdminService {
    * key；对象删除失败只 WARN（读取端点需切片行过授权，行没了对象即不可达）。
    */
   public boolean deleteFile(String documentId) {
-    UploadedFileEntity file =
-        uploadedFileMapper.selectOne(
-            new QueryWrapper<UploadedFileEntity>().eq("document_id", documentId));
-    boolean result = false;
-    if (file != null) {
-      if (vectorStore == null || chunkMapper == null) {
-        throw new IllegalStateException("向量库或切片 Mapper 未装配，拒绝执行删除双清");
-      }
-      file.setIsDeleted(true);
-      uploadedFileMapper.updateById(file);
-      vectorStore.deleteByDocumentId(documentId);
-      ImageAssetCleanup.deleteAssets(documentId, chunkMapper, fileStorageService);
-      chunkMapper.deletePhysicallyByDocumentId(documentId);
-      result = true;
-    }
-    return result;
+    return KnowledgeFileDeletionSupport.deleteAuthorizedFile(
+        documentId,
+        currentUser(),
+        uploadedFileMapper,
+        knowledgeBaseMapper,
+        authorizationService,
+        vectorStore,
+        chunkMapper,
+        fileStorageService);
   }
 
   public DocumentIngestionResult reingest(String documentId) {

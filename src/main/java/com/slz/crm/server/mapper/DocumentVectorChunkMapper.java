@@ -56,6 +56,31 @@ public interface DocumentVectorChunkMapper extends BaseMapper<DocumentVectorChun
   @Delete("DELETE FROM document_vector_chunk WHERE document_id = #{documentId}")
   int deletePhysicallyByDocumentId(@Param("documentId") String documentId);
 
+  /** 统计仍存活切片行数（删除重试时判断是否存在待清理残留）。 */
+  @Select(
+      "SELECT COUNT(*) FROM document_vector_chunk"
+          + " WHERE document_id = #{documentId} AND is_deleted = 0")
+  long countActiveByDocumentId(@Param("documentId") String documentId);
+
+  /**
+   * 给定切片主键中仍可检索的集合：切片未软删且所属文档未软删（防御残留向量/摄取并发回写）。
+   *
+   * @param ids 非空切片主键集合（调用方保证非空）
+   * @return 仍有效的切片主键
+   */
+  @Select(
+      """
+            <script>
+            SELECT c.id
+            FROM document_vector_chunk c
+            JOIN uploaded_file f ON f.document_id = c.document_id AND f.is_deleted = 0
+            WHERE c.is_deleted = 0
+              AND c.id IN
+              <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </script>
+            """)
+  List<Long> selectActiveChunkIds(@Param("ids") List<Long> ids);
+
   /**
    * 取某文档下带扩展元数据的切片行（add-kb-image-slice-retrieval 图片资产删除联动清理专用）。
    *

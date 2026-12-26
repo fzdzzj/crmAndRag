@@ -454,8 +454,10 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
                 ? Map.of("knowledgeBaseId", kbIds)
                 : Map.of("knowledgeBaseId", kbIds, "category", category);
         Map<String, RetrievalCandidate> uniqueByChunk = new LinkedHashMap<>();
-        space
-            .search(new VectorSearchRequest(queryVector, candidateLimit, minScore, filter))
+        ChunkBackedHitFilter.filter(
+                space.search(
+                    new VectorSearchRequest(queryVector, candidateLimit, minScore, filter)),
+                chunkMapper)
             .stream()
             .filter(hit -> hit.text() != null && !hit.text().isBlank())
             .map(hit -> new RetrievalCandidate(hit, hit.score()))
@@ -510,4 +512,8 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
         ? ContextBuilder.plainNumbered(candidates)
         : contextBuilder.build(candidates);
   }
+
+  /** 检索时二次校验切片/所属文档仍有效（防御删除失败的残留向量或同文档并发摄取/重建回写导致的已删内容重新召回）。兼容构造未装配时跳过（旧单测语义），生产 Spring 装配必注入。 */
+  @Autowired(required = false)
+  private com.slz.crm.server.mapper.DocumentVectorChunkMapper chunkMapper;
 }

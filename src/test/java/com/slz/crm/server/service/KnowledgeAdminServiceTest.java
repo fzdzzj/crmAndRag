@@ -7,6 +7,8 @@ import static org.mockito.Mockito.*;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.slz.crm.common.enumeration.DataScopeLevel;
+import com.slz.crm.common.enumeration.ErrorCode;
+import com.slz.crm.common.exiception.BaseException;
 import com.slz.crm.knowledge.auth.KnowledgeBaseAuthorizationService;
 import com.slz.crm.knowledge.document.DocumentIngestionResult;
 import com.slz.crm.knowledge.document.DocumentIngestionService;
@@ -428,28 +430,176 @@ class KnowledgeAdminServiceTest {
   @Test
   void deleteFile_existingDocument_softDeletesAndPhysicallyPurgesVectorsAndChunks() {
     UploadedFileEntity file = uploadedFile(1L, "doc-1", "1");
-    when(uploadedFileMapper.selectOne(any())).thenReturn(file);
+    KnowledgeBaseEntity kb = knowledgeBase(1L);
+    when(uploadedFileMapper.selectByDocumentIdIncludingDeleted("doc-1")).thenReturn(file);
+    when(knowledgeBaseMapper.selectById(1L)).thenReturn(kb);
+    when(authorizationService.canWrite(kb, testUser)).thenReturn(true);
 
-    boolean deleted = knowledgeAdminService.deleteFile("doc-1");
+    boolean deleted =
+        UserContextHolder.callWith(testUser, () -> knowledgeAdminService.deleteFile("doc-1"));
 
     assertTrue(deleted);
-    ArgumentCaptor<UploadedFileEntity> fileCaptor =
-        ArgumentCaptor.forClass(UploadedFileEntity.class);
-    verify(uploadedFileMapper).updateById(fileCaptor.capture());
-    assertTrue(fileCaptor.getValue().getIsDeleted());
+    verify(uploadedFileMapper).markDeletedByDocumentId("doc-1");
+    verify(uploadedFileMapper, never()).updateById(any(UploadedFileEntity.class));
     verify(vectorStore).deleteByDocumentId("doc-1");
     verify(chunkMapper).deletePhysicallyByDocumentId("doc-1");
   }
 
   @Test
   void deleteFile_missingDocument_returnsFalseWithoutAnyPurge() {
-    when(uploadedFileMapper.selectOne(any())).thenReturn(null);
+    when(uploadedFileMapper.selectByDocumentIdIncludingDeleted("doc-missing")).thenReturn(null);
 
-    boolean deleted = knowledgeAdminService.deleteFile("doc-missing");
+    boolean deleted =
+        UserContextHolder.callWith(testUser, () -> knowledgeAdminService.deleteFile("doc-missing"));
 
     assertFalse(deleted);
     verify(uploadedFileMapper, never()).updateById(any());
+    verify(uploadedFileMapper, never()).markDeletedByDocumentId(any());
     verifyNoInteractions(vectorStore, chunkMapper);
+    verifyNoInteractions(authorizationService);
+  }
+
+  @Test
+  void getFile_readable_returnsVoAfterCanRead() {
+    UploadedFileEntity file = uploadedFile(1L, "doc-1", "1");
+    KnowledgeBaseEntity kb = knowledgeBase(1L);
+    when(uploadedFileMapper.selectOne(any())).thenReturn(file);
+    when(knowledgeBaseMapper.selectById(1L)).thenReturn(kb);
+    when(authorizationService.canRead(kb, testUser)).thenReturn(true);
+
+    KnowledgeFileVO result =
+        UserContextHolder.callWith(testUser, () -> knowledgeAdminService.getFile("doc-1"));
+
+    assertNotNull(result);
+    assertEquals("doc-1", result.getDocumentId());
+    verify(authorizationService).canRead(kb, testUser);
+    verifyNoInteractions(vectorStore, chunkMapper);
+  }
+
+  @Test
+  void getFile_withoutCanRead_deniesWithoutReturningMetadata() {
+    UploadedFileEntity file = uploadedFile(1L, "doc-1", "1");
+    KnowledgeBaseEntity kb = knowledgeBase(1L);
+    when(uploadedFileMapper.selectOne(any())).thenReturn(file);
+    when(knowledgeBaseMapper.selectById(1L)).thenReturn(kb);
+    when(authorizationService.canRead(kb, testUser)).thenReturn(false);
+
+    BaseException denied =
+        assertThrows(
+            BaseException.class,
+            () ->
+                UserContextHolder.callWith(testUser, () -> knowledgeAdminService.getFile("doc-1")));
+
+    assertEquals(ErrorCode.PERMISSION_DENIED.getCode(), denied.getCode());
+    verify(authorizationService).canRead(kb, testUser);
+  }
+
+  @Test
+  void getFile_deletedOrMissingKnowledgeBase_deniesMetadata() {
+    UploadedFileEntity file = uploadedFile(1L, "doc-1", "1");
+    when(uploadedFileMapper.selectOne(any())).thenReturn(file);
+    when(knowledgeBaseMapper.selectById(1L)).thenReturn(null);
+
+    BaseException denied =
+        assertThrows(
+            BaseException.class,
+            () ->
+                UserContextHolder.callWith(testUser, () -> knowledgeAdminService.getFile("doc-1")));
+
+    assertEquals(ErrorCode.PERMISSION_DENIED.getCode(), denied.getCode());
+    verifyNoInteractions(authorizationService);
+  }
+
+  @Test
+  void getFile_deletedOrMissingDocument_returnsNullWithoutMetadataProbe() {
+    when(uploadedFileMapper.selectOne(any())).thenReturn(null);
+
+    KnowledgeFileVO result =
+        UserContextHolder.callWith(testUser, () -> knowledgeAdminService.getFile("doc-gone"));
+
+    assertNull(result);
+    verifyNoInteractions(knowledgeBaseMapper, authorizationService);
+  }
+
+  @Test
+  void deleteFile_withoutCanWrite_deniesAndHasNoSideEffects() {
+    UploadedFileEntity file = uploadedFile(1L, "doc-1", "1");
+    KnowledgeBaseEntity kb = knowledgeBase(1L);
+    when(uploadedFileMapper.selectByDocumentIdIncludingDeleted("doc-1")).thenReturn(file);
+    when(knowledgeBaseMapper.selectById(1L)).thenReturn(kb);
+    when(authorizationService.canWrite(kb, testUser)).thenReturn(false);
+
+    BaseException denied =
+        assertThrows(
+            BaseException.class,
+            () ->
+                UserContextHolder.callWith(
+                    testUser, () -> knowledgeAdminService.deleteFile("doc-1")));
+
+    assertEquals(ErrorCode.PERMISSION_DENIED.getCode(), denied.getCode());
+    verify(uploadedFileMapper, never()).markDeletedByDocumentId(any());
+    verify(uploadedFileMapper, never()).updateById(any());
+    verifyNoInteractions(vectorStore, chunkMapper);
+  }
+
+  @Test
+  void deleteFile_alreadyDeleted_retriesIdempotentCleanup() {
+    UploadedFileEntity file = uploadedFile(1L, "doc-1", "1");
+    file.setIsDeleted(true);
+    KnowledgeBaseEntity kb = knowledgeBase(1L);
+    when(uploadedFileMapper.selectByDocumentIdIncludingDeleted("doc-1")).thenReturn(file);
+    when(knowledgeBaseMapper.selectById(1L)).thenReturn(kb);
+    when(authorizationService.canWrite(kb, testUser)).thenReturn(true);
+
+    boolean retried =
+        UserContextHolder.callWith(testUser, () -> knowledgeAdminService.deleteFile("doc-1"));
+
+    assertFalse(retried);
+    verify(uploadedFileMapper, never()).markDeletedByDocumentId(any());
+    verify(vectorStore).deleteByDocumentId("doc-1");
+    verify(chunkMapper).deletePhysicallyByDocumentId("doc-1");
+  }
+
+  @Test
+  void deleteFile_vectorDeleteFailure_keepsPersistedMarkAndRetryCompletesCleanup() {
+    UploadedFileEntity active = uploadedFile(1L, "doc-1", "1");
+    KnowledgeBaseEntity kb = knowledgeBase(1L);
+    when(uploadedFileMapper.selectByDocumentIdIncludingDeleted("doc-1")).thenReturn(active);
+    when(knowledgeBaseMapper.selectById(1L)).thenReturn(kb);
+    when(authorizationService.canWrite(kb, testUser)).thenReturn(true);
+    doThrow(new IllegalStateException("injected vector delete failure"))
+        .when(vectorStore)
+        .deleteByDocumentId("doc-1");
+
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            UserContextHolder.callWith(testUser, () -> knowledgeAdminService.deleteFile("doc-1")));
+
+    verify(uploadedFileMapper).markDeletedByDocumentId("doc-1");
+    verify(chunkMapper, never()).deletePhysicallyByDocumentId(any());
+
+    UploadedFileEntity retired = uploadedFile(1L, "doc-1", "1");
+    retired.setIsDeleted(true);
+    when(uploadedFileMapper.selectByDocumentIdIncludingDeleted("doc-1")).thenReturn(retired);
+    when(chunkMapper.countActiveByDocumentId("doc-1")).thenReturn(1L);
+    doNothing().when(vectorStore).deleteByDocumentId("doc-1");
+
+    boolean retried =
+        UserContextHolder.callWith(testUser, () -> knowledgeAdminService.deleteFile("doc-1"));
+
+    assertTrue(retried);
+    verify(uploadedFileMapper).markDeletedByDocumentId("doc-1");
+    verify(vectorStore, times(2)).deleteByDocumentId("doc-1");
+    verify(chunkMapper).deletePhysicallyByDocumentId("doc-1");
+  }
+
+  private KnowledgeBaseEntity knowledgeBase(Long id) {
+    KnowledgeBaseEntity kb = new KnowledgeBaseEntity();
+    kb.setId(id);
+    kb.setOwnerUserId("user:1");
+    kb.setIsDeleted(false);
+    return kb;
   }
 
   private UploadedFileEntity uploadedFile(Long id, String documentId, String kbId) {
