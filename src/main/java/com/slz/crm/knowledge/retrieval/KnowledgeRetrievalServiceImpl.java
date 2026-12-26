@@ -293,19 +293,19 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
       double minScore,
       Long singleKbId) {
     List<List<RetrievalCandidate>> routes = new ArrayList<>();
-    List<String> constraintQueries = ConstraintQuerySplitter.split(retrievalQuery);
     RetrievalRouteFaultGuard guard = new RetrievalRouteFaultGuard();
-    for (String routeQuery : constraintQueries) {
+    for (String routeQuery : ConstraintQuerySplitter.split(retrievalQuery)) {
+      RetrievalRouteFaultGuard routeGuard = guard.forSubquery();
       routes.add(
           recallTextRoute(
               routeQuery,
-              guard.embed(embeddingService, routeQuery),
+              routeGuard.embed(embeddingService, routeQuery),
               knowledgeBaseIds,
               category,
               candidateLimit,
               minScore,
               singleKbId,
-              guard));
+              routeGuard));
     }
     boolean multiRouteEnabled = configResolver.useRrfFusion(singleKbId) && rrfFusion != null;
     List<CompletableFuture<List<RetrievalCandidate>>> variantFutures =

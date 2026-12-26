@@ -10,7 +10,28 @@ import org.slf4j.LoggerFactory;
 final class RetrievalRouteFaultGuard {
   private static final Logger LOG = LoggerFactory.getLogger(RetrievalRouteFaultGuard.class);
 
+  private final RetrievalRouteFaultGuard parent;
   private boolean vectorRouteFailed;
+
+  RetrievalRouteFaultGuard() {
+    this(null);
+  }
+
+  private RetrievalRouteFaultGuard(RetrievalRouteFaultGuard parent) {
+    this.parent = parent;
+  }
+
+  /** 为当前子查询创建独立守卫，只把“曾失败”汇总给父守卫。 */
+  RetrievalRouteFaultGuard forSubquery() {
+    return new RetrievalRouteFaultGuard(this);
+  }
+
+  private void markVectorRouteFailed() {
+    vectorRouteFailed = true;
+    if (parent != null) {
+      parent.markVectorRouteFailed();
+    }
+  }
 
   @SuppressWarnings("PMD.AvoidCatchingGenericException") // embedding 外呼故障边界：仅标记并降级，不能中断稀疏路
   float[] embed(EmbeddingService embeddingService, String query) {
@@ -18,7 +39,7 @@ final class RetrievalRouteFaultGuard {
     try {
       result = embeddingService.embed(query);
     } catch (RuntimeException exception) {
-      vectorRouteFailed = true;
+      markVectorRouteFailed();
       LOG.warn("查询嵌入失败，稀疏路仍继续执行（不把故障当零命中）", exception);
     }
     return result;
@@ -31,7 +52,7 @@ final class RetrievalRouteFaultGuard {
       try {
         result = recall.get();
       } catch (RuntimeException exception) {
-        vectorRouteFailed = true;
+        markVectorRouteFailed();
         LOG.warn("向量检索失败，按空向量路降级并继续稀疏路", exception);
       }
     }
