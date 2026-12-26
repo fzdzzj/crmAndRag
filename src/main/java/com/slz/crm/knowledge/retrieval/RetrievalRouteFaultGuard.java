@@ -38,9 +38,10 @@ final class RetrievalRouteFaultGuard {
     return result;
   }
 
-  void rejectEmptyOnFailure(List<RetrievalCandidate> fusedCandidates) {
+  List<RetrievalCandidate> rejectEmptyOnFailure(List<RetrievalCandidate> fusedCandidates) {
     if (vectorRouteFailed && (fusedCandidates == null || fusedCandidates.isEmpty())) {
       throw new IllegalStateException("向量检索失败，且稀疏路未取得可用候选");
     }
+    return fusedCandidates;
   }
 }
