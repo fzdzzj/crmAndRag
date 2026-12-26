@@ -80,6 +80,22 @@ class OpenApiContractExportTest {
   }
 
   /**
+   * 确定性回归：同上下文连续请求 {@code /v3/api-docs.yaml}（命中 springdoc 缓存）时，不得回填默认 {@code servers}（如 {@code
+   * http://localhost}），且首次与后续响应必须与冻结契约逐字一致。
+   */
+  @Test
+  void repeatedSwaggerSpecRequestsOmitDefaultServersAndStayIdentical() throws IOException {
+    String committed = normalize(Files.readString(COMMITTED_CONTRACT, StandardCharsets.UTF_8));
+    String first = fetchSpec();
+    String second = fetchSpec();
+
+    assertFalse(
+        second.contains("\nservers:\n"), "重复请求 /v3/api-docs.yaml 不得由 springdoc 缓存回填默认 servers");
+    assertEquals(first, second, "首次与重复请求 /v3/api-docs.yaml 导出内容必须完全一致");
+    assertEquals(committed, second, "重复请求 /v3/api-docs.yaml 必须仍与前端冻结契约逐字一致");
+  }
+
+  /**
    * 上传接口的请求体形状：springdoc 在 {@code default-flat-param-object} 下会把裸 MultipartFile 参数整个吞掉， 生成出来的 SDK
    * 就会把 body 判成 {@code undefined}，前端 {@code {body: {file}}} 直接编译不过。 {@code OpenApiConfig} 负责补回
    * binary 参数并改写成 multipart/form-data，本用例守住这条补偿。
