@@ -1,11 +1,13 @@
 package com.slz.crm.unit.knowledge.retrieval;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -134,6 +136,129 @@ class SparseRecallPipelineTest {
         new KnowledgeRetrievalPort.RetrievalQuery("备件", 1L, List.of("1", "2", "3"), 5, null, null));
 
     verify(sparseRecallService).recall(eq("备件"), eq(List.of(2L)), eq(null), anyInt());
+  }
+
+  /** embedding 失败只降级向量路：仍调用稀疏路，并保持授权 KB 与类目过滤参数。 */
+  @Test
+  void embeddingFailureShouldRunSparseWithAuthorizedKbAndCategory() {
+    UserContext user = new UserContext(1L, 2L, 10L, DataScopeLevel.SELF, "user");
+    UserContextHolder.set(user);
+    KnowledgeRetrievalServiceImpl service = fullService(vectorStore);
+    when(authorizationService.authorizedKnowledgeBaseIds(user, List.of("1")))
+        .thenReturn(List.of(KB_ID));
+    when(embeddingService.embed("备件")).thenThrow(new IllegalStateException("embedding down"));
+    when(sparseRecallService.recall(eq("备件"), eq(List.of(KB_ID)), eq("aftermarket"), anyInt()))
+        .thenReturn(List.of(sparseCandidate()));
+
+    KnowledgeRetrievalPort.RetrievalResult result =
+        service.retrieve(
+            new KnowledgeRetrievalPort.RetrievalQuery(
+                "备件", 1L, List.of("1"), 5, null, "aftermarket"));
+
+    assertEquals(1, result.hitCount(), "embedding 失败时稀疏路命中应正常返回");
+    assertTrue(result.context().contains("C-07"), "模型上下文应收到稀疏片段");
+    verify(sparseRecallService).recall(eq("备件"), eq(List.of(KB_ID)), eq("aftermarket"), anyInt());
+  }
+
+  /** 向量查询失败只降级向量路：仍返回稀疏路候选，并继续携带授权 KB/类目。 */
+  @Test
+  void vectorSearchFailureShouldStillReturnSparseHit() {
+    UserContext user = new UserContext(1L, 2L, 10L, DataScopeLevel.SELF, "user");
+    UserContextHolder.set(user);
+    com.slz.crm.platform.contract.CrmVectorStore failingStore = mock();
+    when(failingStore.search(any())).thenThrow(new IllegalStateException("vector down"));
+    KnowledgeRetrievalServiceImpl service = fullService(failingStore);
+    when(authorizationService.authorizedKnowledgeBaseIds(user, List.of("1")))
+        .thenReturn(List.of(KB_ID));
+    when(embeddingService.embed("备件")).thenReturn(new float[] {1f, 0f});
+    when(sparseRecallService.recall(eq("备件"), eq(List.of(KB_ID)), eq("aftermarket"), anyInt()))
+        .thenReturn(List.of(sparseCandidate()));
+
+    KnowledgeRetrievalPort.RetrievalResult result =
+        service.retrieve(
+            new KnowledgeRetrievalPort.RetrievalQuery(
+                "备件", 1L, List.of("1"), 5, null, "aftermarket"));
+
+    assertEquals(1, result.hitCount(), "向量查询失败时稀疏路命中应正常返回");
+    assertTrue(result.context().contains("C-07"), "模型上下文应收到稀疏片段");
+    verify(sparseRecallService).recall(eq("备件"), eq(List.of(KB_ID)), eq("aftermarket"), anyInt());
+  }
+
+  /** 向量路失败且稀疏路也无候选：不能伪装成正常空结果。 */
+  @Test
+  void embeddingFailureWithoutSparseHitShouldFailInsteadOfNormalEmpty() {
+    UserContext user = new UserContext(1L, 2L, 10L, DataScopeLevel.SELF, "user");
+    UserContextHolder.set(user);
+    KnowledgeRetrievalServiceImpl service = fullService(vectorStore);
+    when(authorizationService.authorizedKnowledgeBaseIds(user, List.of("1")))
+        .thenReturn(List.of(KB_ID));
+    when(embeddingService.embed("备件")).thenThrow(new IllegalStateException("embedding down"));
+
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            service.retrieve(
+                new KnowledgeRetrievalPort.RetrievalQuery("备件", 1L, List.of("1"), 5, null, null)));
+  }
+
+  /** 向量查询失败且稀疏路无候选：不能伪装成正常空结果。 */
+  @Test
+  void vectorSearchFailureWithoutSparseHitShouldFailInsteadOfNormalEmpty() {
+    UserContext user = new UserContext(1L, 2L, 10L, DataScopeLevel.SELF, "user");
+    UserContextHolder.set(user);
+    com.slz.crm.platform.contract.CrmVectorStore failingStore = mock();
+    when(failingStore.search(any())).thenThrow(new IllegalStateException("vector down"));
+    KnowledgeRetrievalServiceImpl service = fullService(failingStore);
+    when(authorizationService.authorizedKnowledgeBaseIds(user, List.of("1")))
+        .thenReturn(List.of(KB_ID));
+    when(embeddingService.embed("备件")).thenReturn(new float[] {1f, 0f});
+
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            service.retrieve(
+                new KnowledgeRetrievalPort.RetrievalQuery("备件", 1L, List.of("1"), 5, null, null)));
+  }
+
+  /** 两路都健康且确实为空时仍是正常空结果（不误报故障）。 */
+  @Test
+  void healthyEmptyRoutesShouldRemainNormalEmpty() {
+    UserContext user = new UserContext(1L, 2L, 10L, DataScopeLevel.SELF, "user");
+    UserContextHolder.set(user);
+    KnowledgeRetrievalServiceImpl service = fullService(vectorStore);
+    when(authorizationService.authorizedKnowledgeBaseIds(user, List.of("1")))
+        .thenReturn(List.of(KB_ID));
+    when(embeddingService.embed("备件")).thenReturn(new float[] {1f, 0f});
+    when(sparseRecallService.recall(eq("备件"), eq(List.of(KB_ID)), eq(null), anyInt()))
+        .thenReturn(List.of());
+
+    KnowledgeRetrievalPort.RetrievalResult result =
+        service.retrieve(
+            new KnowledgeRetrievalPort.RetrievalQuery("备件", 1L, List.of("1"), 5, null, null));
+
+    assertEquals(0, result.hitCount());
+    assertEquals("", result.context());
+  }
+
+  private KnowledgeRetrievalServiceImpl fullService(
+      com.slz.crm.platform.contract.CrmVectorStore store) {
+    return new KnowledgeRetrievalServiceImpl(
+        authorizationService,
+        embeddingService,
+        store,
+        new RetrievalQueryRewriteService(modelProvider, dynamicConfigProvider),
+        dynamicConfigProvider,
+        sparseRecallService,
+        new RrfFusion(),
+        new DefaultWeightedReranker(new Bm25Scorer(), dynamicConfigProvider),
+        null);
+  }
+
+  private RetrievalCandidate sparseCandidate() {
+    return new RetrievalCandidate(
+        new com.slz.crm.platform.contract.VectorSearchHit(
+            "55", "doc-9", 3.2d, "AX-9 备件统一放在 C-07 库位", metadata("1")),
+        3.2d);
   }
 
   private Map<String, Object> metadata(String kbId) {

@@ -10,6 +10,8 @@ import com.slz.crm.server.mapper.DocumentVectorChunkMapper;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import org.apache.ibatis.datasource.pooled.PooledDataSource;
 import org.apache.ibatis.logging.nologging.NoLoggingImpl;
@@ -80,6 +82,36 @@ class SparseRecallServiceIT {
       seedDocument(file, chunk, "doc-a", "1", "aftermarket", "XR-500 设备售后对接人是王建国，保修截止 2027-05-31。");
       seedDocument(file, chunk, "doc-c", "1", "contract", "XR-500 备件统一放在 C-07 库位，紧急走华北中心库。");
       seedDocument(file, chunk, "doc-b", "2", "aftermarket", "XR-500 兼容机型清单：ZB-220 与 KQ-9000。");
+    }
+    try (PreparedStatement file =
+            connection.prepareStatement(
+                "INSERT INTO uploaded_file (user_id, filename, original_filename, file_type, document_id, "
+                    + "storage_key, status, knowledge_base) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        PreparedStatement chunk =
+            connection.prepareStatement(
+                "INSERT INTO document_vector_chunk (id, document_id, chunk_index, chunk_text, chunk_hash, "
+                    + "filename, category) VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+      file.setString(1, "user:99001");
+      file.setString(2, "tie-doc.md");
+      file.setString(3, "tie-doc.md");
+      file.setString(4, "md");
+      file.setString(5, "tie-doc");
+      file.setString(6, "storage/tie-doc");
+      file.setString(7, "COMPLETED");
+      file.setString(8, "3");
+      file.executeUpdate();
+      // 按主键降序顺序写入同文同分切片：显式次级键 c.id ASC 的结果必为 895..899，
+      // 不能被 FULLTEXT 自然返回顺序（896..900）替代。
+      for (int id = 900; id >= 895; id--) {
+        chunk.setLong(1, id);
+        chunk.setString(2, "tie-doc");
+        chunk.setInt(3, 900 - id);
+        chunk.setString(4, "同分锚点甲乙丙丁戊己庚辛");
+        chunk.setString(5, "tie-hash-" + id);
+        chunk.setString(6, "tie-doc.md");
+        chunk.setString(7, "tiebreak");
+        chunk.executeUpdate();
+      }
     }
   }
 
@@ -160,6 +192,39 @@ class SparseRecallServiceIT {
     assertTrue(service.recall("", List.of(1L), null, 10).isEmpty(), "空 query 直接返回空");
     assertTrue(service.recall("XR-500", List.of(), null, 10).isEmpty(), "无授权直接返回空");
     assertTrue(service.recall("XR-500", List.of(1L), null, 0).isEmpty(), "非法 limit 直接返回空");
+  }
+
+  /** 全 0 同分下必须有显式确定性次级键：不能依赖 FULLTEXT 的自然返回顺序。 */
+  @Test
+  void tiedScoresShouldUseRepeatableChunkIdAscendingOrder() {
+    SparseRecallService service = service();
+    String query = "同分锚点甲乙丙丁";
+    List<RetrievalCandidate> all = service.recall(query, List.of(3L), null, 100);
+    assertEquals(6, all.size());
+    assertEquals(
+        1,
+        all.stream().map(candidate -> candidate.hit().score()).distinct().count(),
+        "六个同文切片的 FULLTEXT 相关度必须相同");
+    List<String> allIds = new ArrayList<>();
+    for (RetrievalCandidate candidate : all) {
+      allIds.add(String.valueOf(candidate.hit().chunkId()));
+    }
+    List<String> expectedTopFive = List.of("895", "896", "897", "898", "899");
+    assertEquals(expectedTopFive, allIds.subList(0, 5), "全量候选的前五也按 chunkId 升序");
+    List<String> actualTopFive = new ArrayList<>();
+    for (RetrievalCandidate candidate : service.recall(query, List.of(3L), null, 5)) {
+      actualTopFive.add(String.valueOf(candidate.hit().chunkId()));
+    }
+    assertEquals(expectedTopFive, actualTopFive, "LIMIT 5 截断前后顺序一致且等于 chunkId 升序");
+    HashSet<String> snapshots = new HashSet<>();
+    for (int run = 0; run < 12; run++) {
+      snapshots.add(
+          service.recall(query, List.of(3L), null, 5).stream()
+              .map(candidate -> String.valueOf(candidate.hit().chunkId()))
+              .toList()
+              .toString());
+    }
+    assertEquals(1, snapshots.size(), "同一数据快照重复读取的并列排序必须可重复");
   }
 
   /** 独立 MyBatis 装配：与 Spring 同款 mapper 代理，避免为 IT 拉起全上下文。 */

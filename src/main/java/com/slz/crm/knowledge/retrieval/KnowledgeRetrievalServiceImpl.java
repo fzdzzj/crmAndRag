@@ -296,16 +296,18 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
       Long singleKbId) {
     List<List<RetrievalCandidate>> routes = new ArrayList<>();
     List<String> constraintQueries = ConstraintQuerySplitter.split(retrievalQuery);
+    RetrievalRouteFaultGuard guard = new RetrievalRouteFaultGuard();
     for (String routeQuery : constraintQueries) {
       routes.add(
           recallTextRoute(
               routeQuery,
-              embeddingService.embed(routeQuery),
+              guard.embed(embeddingService, routeQuery),
               knowledgeBaseIds,
               category,
               candidateLimit,
               minScore,
-              singleKbId));
+              singleKbId,
+              guard));
     }
     boolean multiRouteEnabled = configResolver.useRrfFusion(singleKbId) && rrfFusion != null;
     List<CompletableFuture<List<RetrievalCandidate>>> variantFutures =
@@ -318,7 +320,10 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
           retrievalQuery, routes, knowledgeBaseIds, category, candidateLimit, minScore);
     }
     variantRoutes.collectVariantRoutes(routes, variantFutures);
-    return variantRoutes.fuseTextRoutes(routes, rrfFusion, configResolver.resolveRrfK(singleKbId));
+    List<RetrievalCandidate> fused =
+        variantRoutes.fuseTextRoutes(routes, rrfFusion, configResolver.resolveRrfK(singleKbId));
+    guard.rejectEmptyOnFailure(fused);
+    return fused;
   }
 
   /** 由最终候选集构建检索结果：空候选返回空结果，否则映射来源引用并携带上下文 */
@@ -348,12 +353,20 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
       int candidateLimit,
       double minScore) {
     return recallTextRoute(
-        query, queryVector, knowledgeBaseIds, category, candidateLimit, minScore, null);
+        query,
+        queryVector,
+        knowledgeBaseIds,
+        category,
+        candidateLimit,
+        minScore,
+        null,
+        new RetrievalRouteFaultGuard());
   }
 
   /**
-   * 文本路召回（7 参版本）：同 6 参，额外带 per-KB 单库作用域 {@code singleKbId}（非单库传 null 走全局）。 融合模式 {@code
-   * rag.retrieval.fusion.mode = rrf | weighted}（默认 rrf）； weighted = 升级前行为，稀疏路完全不参与。
+   * 文本路召回（含 per-KB 单库作用域与向量路故障降级）：融合模式 {@code rag.retrieval.fusion.mode = rrf | weighted}； {@code
+   * weighted} 为升级前纯向量行为。嵌入/向量查询失败时由 {@link RetrievalRouteFaultGuard}
+   * 降级向量路并继续稀疏路，最终无候选再由主链抛错区分于正常空结果。
    */
   private List<RetrievalCandidate> recallTextRoute(
       String query,
@@ -362,9 +375,11 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
       String category,
       int candidateLimit,
       double minScore,
-      Long singleKbId) {
+      Long singleKbId,
+      RetrievalRouteFaultGuard guard) {
     List<RetrievalCandidate> vectorCandidates =
-        recall(queryVector, knowledgeBaseIds, category, candidateLimit, minScore);
+        guard.vectorRecall(
+            () -> recall(queryVector, knowledgeBaseIds, category, candidateLimit, minScore));
     List<RetrievalCandidate> result;
     if (sparseRecallService == null
         || rrfFusion == null

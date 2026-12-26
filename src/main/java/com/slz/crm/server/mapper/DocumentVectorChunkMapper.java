@@ -131,7 +131,7 @@ public interface DocumentVectorChunkMapper extends BaseMapper<DocumentVectorChun
               <if test="category != null and category != ''">
                   AND c.category = #{category}
               </if>
-            ORDER BY score DESC
+            ORDER BY score DESC, c.id ASC
             LIMIT #{limit}
             </script>
             """)
