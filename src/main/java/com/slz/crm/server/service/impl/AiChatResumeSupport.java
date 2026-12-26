@@ -22,10 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-/**
- * AI 会话恢复与解析辅助支持类（tighten-pmd-residual-325 任务 6.3 自 AiChatServiceImpl 拆出，行为等价）。 聚合恢复中断流、sessionId
- * 解析、末条用户消息定位与图片资料块拼装；依赖经参数传入，保持零注入可测性。
- */
+/** AI 会话恢复与解析辅助支持类：处理流式续传、sessionId 解析、末条用户消息定位与图片资料块拼装，依赖经参数传入。 */
 final class AiChatResumeSupport {
 
   private static final Logger LOG = LoggerFactory.getLogger(AiChatResumeSupport.class);
@@ -33,7 +30,7 @@ final class AiChatResumeSupport {
   private AiChatResumeSupport() {}
 
   /**
-   * 恢复中断流检查：携带有效 generationId 且接管成功时完成流式续传并返回 true（拆自 doStreamChat，行为等价）。
+   * 恢复中断流检查：携带有效 generationId 且接管成功时完成流式续传并返回 true。
    *
    * @param currentUser 当前用户
    * @param emitter SSE 发射器
@@ -66,9 +63,7 @@ final class AiChatResumeSupport {
     return resumeCompleted;
   }
 
-  @SuppressWarnings(
-      "PMD.OnlyOneReturn") // 3 处守卫早返回各带「发错误事件 + complete」副作用，单出口化需深嵌套（tighten-pmd-residual-325 任务
-  // 6.3）
+  @SuppressWarnings("PMD.OnlyOneReturn") // 3 处守卫早返回各带「发错误事件 + complete」副作用，单出口化需深嵌套
   private static boolean tryResume(
       RoleAO currentUser,
       Long sessionId,

@@ -19,10 +19,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 
-/**
- * AI 待确认操作的 payload/JSON 装配支持类（tighten-pmd-residual-325 任务 6.3 拆自
- * PendingActionServiceImpl，行为等价）。纯静态、无状态，全部依赖经参数传入。
- */
+/** AI 待确认操作的 payload/JSON 装配支持类（无状态静态工具）。 */
 @Slf4j
 final class PendingActionPayloadSupport {
 

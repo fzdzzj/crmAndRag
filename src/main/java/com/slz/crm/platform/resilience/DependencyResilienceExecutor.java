@@ -18,24 +18,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * 外部依赖统一重试与熔断执行器。
+ * 外部依赖统一重试与熔断执行器（单副本进程内状态，按依赖名隔离并实时读取动态配置）。
  *
- * <p>嵌入、向量库、对象存储和模型调用都可能出现瞬时故障；这里按依赖名隔离熔断状态， 指数退避重试可恢复异常。所有拒绝都携带 {@link
- * DependencyFailureType}，供批量处理区分 “暂时回 PENDING”与“永久失败”。
- *
- * <p>wire-circuit-half-open 任务 3：熔断为 CLOSED → OPEN → HALF_OPEN 三态，OPEN 到期后不再全量放行， 而是由 HALF_OPEN
- * 内的单探测 CAS 抢占一个调用真实试水，其余调用按 {@link DependencyFailureType#CIRCUIT_OPEN} 拒绝；探测成功回 CLOSED
- * 清零计数，探测失败立即回 OPEN 重置完整窗口。
- *
- * <p>wire-circuit-dynamic-config 任务 3：熔断阈值与开闸保持时长经 {@link ResilienceConfigResolver} 动态配置化，
- * 每次调用实时读取；F-3 次序修复：execute 循环不可重试异常判定提前于熔断计数，不可重试异常不消耗熔断预算、上抛 NON_RETRYABLE。
- *
- * <p>wire-circuit-per-dependency-override 任务 3：阈值/时长 supplier 字段泛化为按依赖名解析的 {@link Function}{@code
- * <String, Integer>}/{@code <String, Long>}，生产装配构造器传 {@code name ->
- * resolver.resolveXxx(name)}；出厂两个测试构造器（固定参数版 / 7 参时钟版）签名不变、内部包装恒定函数，
- * 既有断言零破坏。每次失败判定经函数实时读依赖名对应值，覆盖值新写即刻生效；在飞 OPEN 窗口不追溯。
- *
- * <p>单副本假设：熔断三态、故障计数与指标计数器均为进程内 ConcurrentHashMap，无跨实例共享；多副本部署会导致熔断状态分裂。
+ * <p>不可恢复异常提前于熔断计数抛出且不消耗预算；OPEN 到期后经 HALF_OPEN 单探测 CAS 试水，成功回 CLOSED、失败重回 OPEN。
  */
 @Component
 public class DependencyResilienceExecutor {
@@ -368,13 +353,7 @@ public class DependencyResilienceExecutor {
   }
 }
 
-/**
- * 按依赖名隔离的三态熔断状态机：CLOSED → OPEN → HALF_OPEN。
- *
- * <p>wire-circuit-half-open 任务 3.5：拆分前 {@link DependencyResilienceExecutor} 的类 NCSS 实测 154， 越过
- * pmd-rules.xml 里 NcssCount 的 classReportLevel=150，故把状态机从内部类拆为包内独立类，
- * 状态机语义全部内聚于此。为守住本卡受控写集，仍与执行器同处一个源文件。
- */
+/** 按依赖名隔离的三态熔断状态机（CLOSED → OPEN → HALF_OPEN），控制单探测 CAS 抢占。 */
 final class CircuitState {
 
   /** 熔断三态；PROBING 是 HALF_OPEN 的“探测已在飞行中”子态，仅用于单探测的 CAS 抢占，对外仍表现为半开拒绝。 */
@@ -477,11 +456,7 @@ final class CircuitState {
     return opened;
   }
 
-  /**
-   * 探测失败：探测结论权威，写入完整窗口并清零计数，CAS 把在飞探测的 PROBING 翻为 OPEN。
-   *
-   * <p>F-1（卡 P-v 硬化）：旧实现无条件 {@code phase.set(OPEN)} 会把在飞探测成功后的 CAS(PROBING→CLOSED) 打断， 状态被多锁一个完整窗口。
-   */
+  /** 探测失败：以探测结论为准重置窗口，并用 CAS 将在飞探测态翻为 OPEN，避免打断成功转移。 */
   private void reopenByProbeFailure() {
     long durationNanos = TimeUnit.MILLISECONDS.toNanos(openDurationMillisSupplier.getAsLong());
     openUntilNanos.set(nanoClock.getAsLong() + durationNanos);
@@ -489,7 +464,7 @@ final class CircuitState {
     phase.compareAndSet(Phase.PROBING, Phase.OPEN);
   }
 
-  /** 陈旧调用凑满阈值：非探测在飞行时照常开闸；探测在飞行中（PROBING）时不得打断—— 否则探测成功的 CAS 落空、状态被陈旧窗口多锁一个完整窗口（F-1 交错缺口）。 */
+  /** 陈旧调用凑满阈值时开闸，但若探测在飞行中（PROBING）则不打断，防止探测成功的 CAS 落空。 */
   private void openByStaleCall() {
     long durationNanos = TimeUnit.MILLISECONDS.toNanos(openDurationMillisSupplier.getAsLong());
     openUntilNanos.set(nanoClock.getAsLong() + durationNanos);

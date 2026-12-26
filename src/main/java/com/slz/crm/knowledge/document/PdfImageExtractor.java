@@ -16,15 +16,7 @@ import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * PDF 内嵌图片对象提取（add-kb-image-slice-retrieval 任务 1.1）。
- *
- * <p>取页资源字典里的 XObject（{@code PDResources#getXObjectNames} → {@code PDImageXObject}），<b>不是</b>整页渲染：
- * 整页渲染会把文字层也画进位图，与本卡「图片对象独立切片」的目标不同；整页那条路由 {@link PdfVisionTranscriber} 负责。
- *
- * <p>无新依赖：解码沿用 PDFBox 3 的 {@code PDImageXObject#getImage()}，缩放/编码复用 {@link
- * PdfVisionTranscriber#scaleToMaxEdge} 与 JDK ImageIO；页内顺序按 XObject 名排序，保证同一 PDF 每次提取顺序一致（切片可复现）。
- */
+/** PDF 内嵌图片对象提取：按 XObject 名排序提取页面内嵌位图并缩放编码（整页渲染由 {@link PdfVisionTranscriber} 负责）。 */
 final class PdfImageExtractor {
 
   private static final Logger LOG = LoggerFactory.getLogger(PdfImageExtractor.class);

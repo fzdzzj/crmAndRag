@@ -7,11 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 快照共用的元数据装配（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>纯静态、零依赖：阶段名映射与附件元数据最小集，供商机快照装配与来源记录段装配共用，保证两处口径唯一。
- */
+/** 快照共用的阶段名与附件元数据装配（纯静态、零依赖）。 */
 final class AssistSnapshotMetadata {
 
   private AssistSnapshotMetadata() {}

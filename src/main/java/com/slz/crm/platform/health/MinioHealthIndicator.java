@@ -9,14 +9,7 @@ import org.springframework.boot.actuate.health.Status;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.stereotype.Component;
 
-/**
- * MinIO 存储健康指示器。
- *
- * <p>仅当 Lane B 暴露 {@link MinioClient} 时装配；通过 bucketExists 同时确认 服务可达和配置桶存在，探测失败不会影响 liveness。
- *
- * <p>TASK-10：DOWN 必须自带 endpoint / bucket / error 明细。此前只返回一个裸 DOWN， {@code /actuator/health} 与启动期
- * {@link FailFastValidator} 都答不出"哪个端点、什么原因"， 运维只能登进容器翻日志。
- */
+/** MinIO 存储健康指示器：仅在装配 {@link MinioClient} 时启用，DOWN 状态附带 endpoint/bucket/error 明细。 */
 @Component("minioHealthIndicator")
 @ConditionalOnBean(MinioClient.class)
 public class MinioHealthIndicator implements HealthIndicator {

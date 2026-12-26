@@ -19,20 +19,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.dao.DuplicateKeyException;
 
-/**
- * 申请创建与待协助生命周期协作类（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>归属主类入口方法：{@code createAssists} / {@code updatePendingAssists} / {@code applyAssists} / {@code
- * appendAssists} / {@code cancelPendingByRecord}。事务由这些主类入口统一开启（{@code @Transactional} 注解只留在
- * 主类），本类不带事务注解、不持有 Spring 自代理、不新开事务：落库经 {@link AssistRequestStore}（由 {@link
- * AssistRequestStoreAdapter} 转交主类实例）进行，与拆分前主类内部的自我调用逐处等价。
- *
- * <p>{@code applyAssists} / {@code appendAssists} / {@code syncPendingAssists} 收口处的 {@code
- * createAssists} 走 {@code store.createAssists} 回调主类入口，而不是本类内部直调：这与拆分前「主类自我调用
- * createAssists」在调用图上一一对应（既有单测对该入口的 stub / verify 仍成立），且同为主类目标对象上的直调，不会新增或提前提交事务。
- *
- * <p>守卫式早返回（入参为空即静默跳过、无待协助记录即不落库）保留原语义：这些方法各自只有一处返回， 合并成「单出口」需要把整段主体塞进一个分支里，可读性更差。
- */
+/** 申请创建与待协助生命周期协作类：通过 {@link AssistRequestStore} 复用主服务事务边界，不自开事务。 */
 class AssistApplyCoordinator {
 
   private final AssistRequestStore store;

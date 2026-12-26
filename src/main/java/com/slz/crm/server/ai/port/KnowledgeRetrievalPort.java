@@ -3,11 +3,7 @@ package com.slz.crm.server.ai.port;
 import com.slz.crm.platform.contract.SourceReference;
 import java.util.List;
 
-/**
- * C↔B 知识库检索集成缝。
- *
- * <p>该接口是 Lane C 本地端口，不进入冻结契约包；Lane B 提供生产实现， C 只消费检索结果和冻结的 {@link SourceReference}。
- */
+/** 助手侧知识库检索本地端口，仅返回模型注入上下文与 {@link SourceReference}。 */
 public interface KnowledgeRetrievalPort {
 
   /**

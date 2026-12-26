@@ -21,17 +21,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 卡 35 守卫：把 {@code near-dup-rerank-decomposition-v1} 的每条判据钉成机械断言（只读锚，不重跑链路）。
- *
- * <ul>
- *   <li><b>R1</b>：12 条事件的 {@code r} 必须能由卡 32 锚 {@code fusedB − fusedA} 反算复核（1e-9），且与本次复算 的 {@code
- *       wv·normVec + wb·normBm25} 同值（1e-12）；
- *   <li><b>R2</b>：分桶必须与两分支「归一值全同 ⇒ 退化」一致，{@code r = 0 ⟺ 两分支归一值同时为 0} 逐行成立，4 条零位移事件与 routes 行必须一一对应；
- *   <li><b>R3</b>：{@code verdict} 三选一、其值必须与锚内数据的机械规则重算结果一致、三值可达路径齐备；
- *   <li><b>R4</b>：埋点方案 {@code executed = false}，且未执行结论不得被写成已发生；
- *   <li><b>R5</b>：政策页两栏并列、不给倾向值（禁用词双面断言：禁用词全无 <b>且</b> 两栏关键数字与分母在位）；
- *   <li><b>R6/R7</b>：上游三锚 SHA 实算一致、md ≤40 行、两锚纯 LF、{@code externalCalls = 0}。
- * </ul>
+ * {@code near-dup-rerank-decomposition-v1} 锚守卫：只读校验 {@code r} 反算一致性、分桶完整性、未执行标记、政策页无倾向词禁用断言与上游 SHA
+ * 完整性。
  */
 class NearDupRerankDecompositionGuardTest {
 

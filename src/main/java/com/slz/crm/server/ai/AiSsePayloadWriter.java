@@ -11,13 +11,7 @@ import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.metadata.Usage;
 
-/**
- * 助手 SSE 冻结契约 payload 序列化协作类（tighten-pmd-residual-325 任务 6.4 批A： 拆自 {@link
- * AiChatSseEventWriter}，行为等价）。
- *
- * <p>只负责各事件 payload 的字段拼装与 JSON 序列化；事件 id 分配、续传缓冲与连接写出仍归 {@link
- * AiChatSseEventWriter}。字段顺序即冻结契约对外结构，禁止调整。
- */
+/** 助手 SSE 冻结契约 payload 序列化协作类；字段顺序属对外协议结构，不可随意调整。 */
 @Slf4j
 class AiSsePayloadWriter {
 

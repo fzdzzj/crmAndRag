@@ -12,12 +12,7 @@ import java.util.List;
 import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 
-/**
- * 数据范围级别解析协作类（tighten-pmd-residual-325 任务 6.4 批C：拆自 {@link DataScopeServiceImpl}，行为等价）。
- *
- * <p>职责：按冻结契约优先级（ALL &gt; DEPT_AND_CHILD &gt; DEPT &gt; 负责人默认 &gt; TAGE &gt; SELF）
- * 解析角色对某张表的最宽数据范围。部门负责人判定经 {@link DataScopeDepartmentResolver} 委托。
- */
+/** 数据范围级别解析协作类：按优先级（ALL &gt; DEPT_AND_CHILD &gt; DEPT &gt; 负责人默认 &gt; TAGE &gt; SELF）解析角色最宽数据范围。 */
 @Slf4j
 class DataScopeLevelResolver {
 
@@ -112,10 +107,7 @@ class DataScopeLevelResolver {
     return permissionIds;
   }
 
-  /**
-   * 单条资源读判定（tighten-pmd-residual-325 任务 6.4 批C：拆自 DataScopeServiceImpl.canReadResource，
-   * 行为等价）。评估顺序与拆分前一致：本人相关 → 部门下属相关 → 显式共享 → 标签绑定。
-   */
+  /** 单条资源读判定：依次评估本人相关、部门下属相关、显式共享与标签绑定。 */
   boolean canReadResource(
       RoleAO user, String resourceType, Long resourceId, Long... relatedUserIds) {
     boolean result = false;

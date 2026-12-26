@@ -57,7 +57,7 @@ public class ProjectFileServiceImpl extends ServiceImpl<ProjectFileMapper, Proje
 
   @Autowired private UserMapper userMapper;
 
-  /** 阶段二落库的短事务管理器（A-5：磁盘 IO 已移出事务，仅批量 INSERT 走此事务）。 */
+  /** 批量落库专用短事务管理器（磁盘 IO 在事务外执行）。 */
   @Autowired private PlatformTransactionManager transactionManager;
 
   @Value("${slz.file.path}")
@@ -147,13 +147,7 @@ public class ProjectFileServiceImpl extends ServiceImpl<ProjectFileMapper, Proje
         });
   }
 
-  /**
-   * 三上传方法唯一模板（A-5+A-16）。
-   *
-   * <p>阶段一（事务外）：宿主校验与权限闸通过后，把全部文件写盘，任一失败即清盘已写文件并上抛 FILE_READ_FAILED；阶段二： 短事务 {@code
-   * TransactionTemplate} 内一次批量 INSERT，落库失败则事务回滚 + 清盘 + 上抛。磁盘 IO 已移出事务， 事务边界只覆盖落库；宿主校验/权限闸的
-   * 12001/12002 错误码与文案与旧逐方法实现逐字一致。
-   */
+  /** 统一文件上传模板：事务外完成校验与写盘，短事务内批量落库，任一失败即清盘回滚。 */
   @SuppressWarnings("PMD.AvoidCatchingGenericException") // 文件写盘+DB落库多源，失败回滚已传文件后上抛
   private void uploadInternal(List<ProjectFileDTO> dtoList, UploadHost host) {
     if (dtoList == null || dtoList.isEmpty()) {
@@ -171,7 +165,7 @@ public class ProjectFileServiceImpl extends ServiceImpl<ProjectFileMapper, Proje
     List<ProjectFileEntity> entities = new ArrayList<>(dtoList.size());
 
     try {
-      // 阶段一：先将所有文件写入磁盘（事务外；独立上传的销售机会校验也在此阶段）
+      // 先将所有文件写入磁盘（事务外）
       host.getPreWriteCheck().run();
       for (ProjectFileDTO dto : dtoList) {
         ProjectFileEntity entity =
@@ -194,7 +188,7 @@ public class ProjectFileServiceImpl extends ServiceImpl<ProjectFileMapper, Proje
     }
 
     try {
-      // 阶段二：短事务内一次批量落库（磁盘 IO 不在事务内）
+      // 短事务内一次批量落库（避免磁盘 IO 占用事务连接）
       transactionTemplate().executeWithoutResult(status -> baseMapper.insertBatch(entities));
     } catch (Exception e) {
       log.error("上传文件落库失败，回滚已上传的 {} 个文件", uploadedFiles.size(), e);
@@ -205,7 +199,7 @@ public class ProjectFileServiceImpl extends ServiceImpl<ProjectFileMapper, Proje
     log.info("成功上传 {} 个文件到 {}", dtoList.size(), host.getTargetLabel());
   }
 
-  /** 阶段二短事务：仅覆盖批量落库，磁盘 IO 不进事务（A-5 事务边界迁移）。 */
+  /** 短事务模板：仅包裹批量落库步骤，不覆盖磁盘 IO。 */
   private TransactionTemplate transactionTemplate() {
     return new TransactionTemplate(transactionManager);
   }

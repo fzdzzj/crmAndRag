@@ -1,20 +1,10 @@
 package com.slz.crm.platform.contract;
 
 /**
- * 助手 SSE 统一事件名与 payload 契约（冻结契约，Lane C 实现，Lane B/D 遵守）。
+ * 助手 SSE 统一事件名与 payload 契约：事件顺序冻结为 {@code start → meta → sources? → thinking* → delta* →
+ * references? → title? → done | cancelled | stopped | error}。
  *
- * <p>口径来源：CRM 原用 {@code text/done/stopped/title}，RAG 原用 {@code
- * start/sources/delta/complete/cancelled/error}， 两套并存导致前端双实现；本枚举把事件名与 payload
- * 字段收敛为一份（contracts-frozen.md §4）。
- *
- * <p>顺序冻结：{@code start → meta → sources? → thinking* → delta* → references? → title? →} {@code done
- * | cancelled | stopped | error}；{@link #PING} 为注释帧，可穿插，不计入顺序。
- *
- * <p>断线续传约定（§5）：每个<b>业务事件</b>须带 SSE {@code id:}，格式 {@code <generationId>:<seq>} （generation
- * 内单调递增）；{@link #PING} <b>不带 id</b>、不进有界缓冲、不参与重放。 重放语义 = 只重放缓冲输出，<b>绝不</b>重跑 LLM/检索、不重复计 token、不重复写
- * ai_message。
- *
- * <p>线程安全：枚举天然线程安全。
+ * <p>除 {@link #PING} 外，业务事件须携带单调递增 {@code id:}（{@code <generationId>:<seq>}）用于断线只重放缓冲，绝不重跑模型。
  */
 public enum SseEventName {
 
@@ -36,22 +26,16 @@ public enum SseEventName {
    */
   SOURCES("sources"),
 
-  /** 思考过程增量。payload 字段冻结：{@code text}、{@code finished}（B2）。 仅在请求 {@code thinking=true} 时出现，可多次。 */
+  /** 思考过程增量。payload 字段冻结：{@code text}、{@code finished}；仅在 {@code thinking=true} 时出现。 */
   THINKING("thinking"),
 
   /** 答案正文增量。payload 字段冻结：{@code content}。前端按序拼接即为完整回答。 */
   DELTA("delta"),
 
-  /**
-   * 实际被引用的来源与业务实体。payload 字段冻结：{@code citations:[n]}（答案内联引用编号）、 {@code
-   * items:[{type,id,name}]}（业务实体）。档 B 高亮只高亮承重来源。
-   */
+  /** 实际被引用的来源与业务实体。payload 字段冻结：{@code citations:[n]}、{@code items:[{type,id,name}]}。 */
   REFERENCES("references"),
 
-  /**
-   * 异步会话标题（C7）。payload 字段冻结：{@code text}。 注意：它出现在 {@code references} 之后、终态事件之前，也可能在 {@code done}
-   * 之后单独补发—— 因此客户端不得把它当作流结束信号。
-   */
+  /** 异步会话标题，payload 字段冻结为 {@code text}；可能在 {@code done} 之后补发，不作为流结束信号。 */
   TITLE("title"),
 
   /**

@@ -12,13 +12,7 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-/**
- * SSE 流终态收尾与活跃流状态协作类（tighten-pmd-residual-325 任务 6.4 批D：拆自 {@link AiChatStreamLifecycle}，行为等价）。
- *
- * <p>职责：流正常完成收尾（落库 / 计量 / 记忆加工 / done 事件 / 注销）、活跃流状态助手 （发送失败清理、完成 emitter、shouldAbort、超管口径的
- * model/fallback 读取）、用户取消与 断连兜底清理。重试/降级决策见 {@link AiChatStreamErrorRecovery}；记忆加工与 usage 上报 是可选增强，经
- * Supplier 惰性读取（字段注入发生在生命周期构造之后）。
- */
+/** SSE 流终态收尾与活跃流状态协作类：处理正常收尾落库/计量/done 事件、发送失败清理、取消与断连兜底；记忆加工与 usage 上报按需惰性读取。 */
 @Slf4j
 class AiChatStreamFinalizer {
 
@@ -263,10 +257,7 @@ class AiChatStreamFinalizer {
     return result == null ? new SelfRagResult(content, citations) : result;
   }
 
-  @SuppressWarnings("PMD.OnlyOneReturn")
-  // OnlyOneReturn 豁免理由（tighten-pmd-residual-325 任务 6.2）：流正常完成收尾里的三处守卫式早返回
-  // （被接管 / 思考结束事件发送失败 / references 事件发送失败）均需跳过后续落库与指标完成，
-  // 最终由 finally 统一清理未完成的订阅（失败出口）与活跃流注册表。
+  @SuppressWarnings("PMD.OnlyOneReturn") // 3 处守卫早返回均需跳过后续落库与指标完成，并由 finally 统一清理订阅与注册表
   void finishStreamNormally(
       AiStreamRegistry.ActiveStream activeStream,
       AiChatStreamContext context,

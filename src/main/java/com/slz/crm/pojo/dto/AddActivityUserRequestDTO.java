@@ -7,7 +7,7 @@ import lombok.Data;
 @Data
 public class AddActivityUserRequestDTO {
 
-  /** 用户ID（增删关联的身份字段：为空时旧实现静默跳过、让调用方误以为已生效） */
+  /** 用户ID（必填，避免空值在关联维护时被静默跳过） */
   @NotNull(message = "用户ID不能为空")
   private Long userId;
 

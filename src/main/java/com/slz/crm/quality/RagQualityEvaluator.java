@@ -10,19 +10,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * RAG 质量基准评估器（task17）。
+ * RAG 质量基准评估器：通过注入 {@link RetrievalFunction} 跑完基准集并汇总质量与性能指标。
  *
- * <p>驱动一个可插拔的 {@link RetrievalFunction} 跑完固定基准集，计算召回率/命中率/引用精度/答案一致性 与 TTFT/总延迟/token/失败率，产出可比较的
- * {@link Report}。
- *
- * <p>解耦设计：{@code RetrievalFunction} 由调用方注入——单测用确定性 fake（本地可跑、手算可验）， CI/生产用真 {@code
- * KnowledgeRetrievalPort} + 已入库向量（配真模型产出的答案要点覆盖率）。 这样"质量基准"逻辑本身无需外部依赖即可被测试与门禁使用。
- *
- * <p>边界语义（D16 诚实生成）：expected 为空的边界用例，<b>不召回、不伪造引用</b>记满分（recall/precision/ 引用精度=1），过度检索或伪造引用记
- * 0——把"零命中时诚实"也纳入质量度量。
- *
- * <p>拒答断言（expand-rag-eval-blind-spots 任务 3.2）：expected 为空的用例，答案一致性不再取生成层覆盖度，而只看 {@code
- * CaseOutcome.refused}（诚实拒答 = 1，借近邻编造 = 0）；expected 非空的正常用例口径零改动。
+ * <p>expected 为空的边界用例以“不召回、不伪造引用且 {@code refused=true}”记满分。
  */
 public final class RagQualityEvaluator {
 
@@ -47,15 +37,9 @@ public final class RagQualityEvaluator {
   }
 
   /**
-   * 跑完基准集并聚合指标（fix-citation-grading-overlap 任务 1.3：评分口径版本化，scoringVersion=v2 概念登记）。
+   * 跑完基准集并聚合指标；{@code citationExpectedByCaseId} 非空时用于切换 citationPrecision 的期望块集合，其余指标仍按主锚块集判分。
    *
-   * <p>评分口径：v1 = citP 期望 = 主锚块集（{@code benchmarkCase.expectedChunkIds()}，3 参重载即此口径）； v2 = citP 期望 =
-   * 黄金承载集（{@code citationExpectedByCaseId}——位置区间承载黄金句的全部块，经 {@code
-   * RagBenchmarkDataPreparer.citationExpectedByCase} 组装）。recall / precision / MRR / ansC 一律仍按
-   * 主锚块集判卷（口径分离，design D2），跨口径可比；citationPrecision 公式零改动，仅期望入参切换。 scoringVersion
-   * 随真跑锚点（baseline-v4.json）登记落盘（任务组 4 另授权）。
-   *
-   * @param citationExpectedByCaseId 用例 id → citP 期望块集合；缺项或空集回落主锚块集（v1 口径兼容）
+   * @param citationExpectedByCaseId 用例 id → citP 期望块集合；缺项或空集回落主锚块集
    */
   @SuppressWarnings("PMD.AvoidCatchingGenericException") // 评估兜底边界：任一用例检索异常也按失败计、整轮继续，需宽捕获
   public static Report evaluate(
@@ -170,15 +154,7 @@ public final class RagQualityEvaluator {
         outcome.success());
   }
 
-  /**
-   * 答案一致性口径（expand-rag-eval-blind-spots 任务 3.2，D16 收紧）。
-   *
-   * <p>expected 非空：公式零改动，仍取生成层给出的要点覆盖率——正常用例不受拒答信号影响（refused 在正常用例上不参与判分）。
-   *
-   * <p>expected 空：只看生成层是否诚实拒答（{@code refused ? 1 : 0}）。旧口径直接取 {@code answerPointCoverage}，而"借近邻内容
-   * 编造一段看似相关的答案"同样可被判卷给出高覆盖——C-5 的幻觉面就此漏判。新口径下编造（refused=false）恒 0 分，与检索层的
-   * recall/precision/MRR/citP 公式互不干扰（那四项仍按原口径判卷）。
-   */
+  /** 计算答案一致性：expected 非空取要点覆盖率，expected 为空只看是否诚实拒答以防借近邻编造得分。 */
   private static double answerConsistency(Set<String> expected, CaseOutcome outcome) {
     return expected.isEmpty() ? (outcome.refused() ? 1d : 0d) : outcome.answerPointCoverage();
   }

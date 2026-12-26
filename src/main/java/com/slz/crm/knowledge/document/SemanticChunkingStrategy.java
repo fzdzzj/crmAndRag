@@ -3,21 +3,7 @@ package com.slz.crm.knowledge.document;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 语义切分（提案4 任务 1.2，方案02 Semantic Chunking）：按「标题行 / 段落 / 转折词句界」 聚合切片，段长受 max-chunk-size 约束；边界优先级从高到低：
- *
- * <ol>
- *   <li>markdown 标题行（{@code #{1,6}} 前缀）永远开启新切片，同时开启新逻辑段（父块边界）；
- *   <li>段落（连续非空行）为整装单元：装得下就并入当前切片，装不下则当前切片封口；
- *   <li>超过上限的单元按句界（。！？；换行）二次切分；单句仍超上限时按上限硬切， 硬切窗口后半段出现转折词则提前到词前切——切点尽量落在语义边界上。
- * </ol>
- *
- * <p>父块（逻辑段，方案03 Small-to-Big）：同一标题（含首个标题前的隐式段）下的连续内容为 一个逻辑段；被切成 ≥2 个切片的逻辑段，其切片共享逻辑段全文作为 {@code
- * parentText} （供摄取侧生成父块记录）；恰好 1 个切片时 {@code parentText=null}（切片自身即父块）。 逻辑段从不跨页——跨页聚合会破坏 D15
- * 页级锚点语义，页锚点由 {@link DocumentService} 按页附加。
- *
- * <p>切分是纯本地确定性计算：同输入永远产出同切片序列（reingest 幂等的前提）。
- */
+/** 语义切分策略：按标题行/段落/句界及转折词切分并生成逻辑段父块文本，逻辑段不跨页聚合，输出对相同输入保持确定性。 */
 public final class SemanticChunkingStrategy implements ChunkingStrategy {
 
   /** 转折/递进词表：超长句硬切窗口的次优切点（窗口后半段出现时提前到词前切）。 */

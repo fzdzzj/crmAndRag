@@ -2,12 +2,7 @@ package com.slz.crm.knowledge.document;
 
 import java.util.List;
 
-/**
- * 切分策略抽象（提案4 任务 1.1，方案02 Semantic Chunking）。
- *
- * <p>策略只负责把<b>单个页级</b>的归一化文本切分为切片序列；页码/行号锚点由 {@link DocumentService} 按页统一附加——策略从不跨页聚合，保证任何策略下 D15
- * 页级来源引用的锚点语义不变。
- */
+/** 切分策略抽象：仅负责将单页归一化文本切分为切片序列，不跨页聚合；页码/行号锚点由 {@link DocumentService} 按页附加。 */
 public interface ChunkingStrategy {
 
   /**

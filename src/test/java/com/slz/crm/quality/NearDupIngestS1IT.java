@@ -85,28 +85,8 @@ import org.springframework.web.client.HttpClientErrorException;
 import reactor.core.publisher.Flux;
 
 /**
- * S1 窗内共现消融（near-dup-ingest-s1-window-cooccurrence，failsafe IT，A 档真跑）：{@code
- * docs/rag-quality/near-dup-ingest-s1-v1.json} 的<b>唯一写入口</b>。
- *
- * <p><b>测什么</b>：卡 28 的 S0 判 {@code NO-RANK-CHANGE} 但附窗口算术——真实冻结语料没有窗内共现，零位移不能外推。本 IT 手工构造非退化近重复 （2
- * base × 3 变体：{@code jpeg-95}/{@code jpeg-85}/{@code scale-95}），让变体图像相似度有机会落进生产档位窗口， 真实走完「合成 PDF →
- * 生产提取 → VLM 描述 → 质量闸门 → 落盘 → 描述子块行 embed + 视觉向量 embedImage」，再以 A 跑（生产降权）/ B 跑（{@code mockStatic}
- * 恒等替换）双跑同批查询向量，回答 「撞上了会怎样」。
- *
- * <p><b>三模式</b>：
- *
- * <ol>
- *   <li><b>未 opt-in</b>（默认 CI/verify）：整类 {@link Assumptions} 跳过、零外呼、不落文件；
- *   <li><b>opt-in + {@code -Dnear.dup.ingest.s1.write=true}</b>：全量真跑（目标 30 外呼，硬帽 36 由 provider
- *       触帽即抛）， <b>逐图 fail-fast</b>——每张变体入库后立即校验 R2 等式（提取=1 ∧ describe=1 ∧ 过闸=1 ∧ 切片≥1 ∧ 图像embed=1 ∧
- *       文本embed=实测子块行数），不成立立即 abort 落锚（卡 26 是 124 次后才发现，本卡要求 3 次后就知道）；
- *   <li><b>opt-in 无 write（默认复跑）</b>：本地重建语料（确定性断言与锚冻结面逐字段一致）→ 从锚 corpusMaterial 重建两集合 →
- *       重放同一条生产检索链（A/B）→ 重算全部派生字段 → 剔除顶层 runtime 块后与磁盘锚<b>逐字节比对</b>——零外呼（桩 provider 结构保证）。
- * </ol>
- *
- * <p><b>分母纪律（卡 27 COUNTER-SUPPRESSED）</b>：文本 embed 一律对账<b>实测子块行数</b>（生产 {@code
- * DocumentIngestionSupport#chunkEmbedAndWrite} 的返回行），禁「过闸图数×常数」推导量；图片切片行 {@code rowIndex} 恒 {@code
- * null}。
+ * S1 窗内共现消融（{@code docs/rag-quality/near-dup-ingest-s1-v1.json} 的唯一写入口）：使用 {@code jpeg-95}/{@code
+ * jpeg-85}/{@code scale-95} 变体运行真实摄取与 A/B 检索，未 opt-in 时跳过，无 write 属性时零外呼逐字节复算。
  */
 @DisplayName("S1 窗内共现消融：构造近重复真 ingest + A/B 检索（RAG_NEAR_DUP_INGEST_REAL 显式 opt-in）")
 class NearDupIngestS1IT {
@@ -117,10 +97,10 @@ class NearDupIngestS1IT {
   /** 锚写入门控属性（冻结）。 */
   static final String WRITE_PROP = "near.dup.ingest.s1.write";
 
-  /** S1 锚落盘路径（写集内唯一 JSON 产物；不与 S0 守卫的负空间锚 near-dup-ingest-cooccurrence-v1.json 冲突）。 */
+  /** S1 锚落盘路径。 */
   static final Path ANCHOR_PATH = Path.of("docs", "rag-quality", "near-dup-ingest-s1-v1.json");
 
-  /** S1 外呼硬帽（Owner 2026-10-25 报批 36；触帽即抛，不吞）。 */
+  /** S1 外呼硬上限（触帽即抛）。 */
   static final int S1_CALL_CAP = 36;
 
   /** S1 外呼目标（18 入库 + 12 查询；写锚模式对账用）。 */

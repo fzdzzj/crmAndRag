@@ -33,7 +33,7 @@ public class AiChatRequestDTO {
   @Size(max = 200, message = "imageRef 长度不能超过 200 个字符")
   private String imageRef;
 
-  /** 附件引用；本任务仅透传，KB 能力由 Lane B 接线。 */
+  /** 附件引用列表（仅透传）。 */
   private List<@Size(max = 200, message = "附件引用长度不能超过 200 个字符") String> attachments;
 
   /** 断线重连参数；优先级低于 SSE Last-Event-ID 头。 */

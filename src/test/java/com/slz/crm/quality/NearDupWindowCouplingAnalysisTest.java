@@ -23,28 +23,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 卡 33 · near-dup-window-coupling 分析（判据 R0–R8 / 决策 D1–D5 见 {@code
- * openspec/changes/near-dup-window-coupling/proposal.md}）。
+ * 近重复降权窗口耦合判据分析（零外呼，基于 {@code near-dup-band-entry-v1.json} 复算）。
  *
- * <p><b>零外呼</b>：本类唯一输入是卡 32 的冻结锚 {@code docs/rag-quality/near-dup-band-entry-v1.json}（只读、零字节变动），
- * 不启动 Spring 上下文、不引用任何 provider、不设任何 {@code *_REAL} opt-in。全部产出是算术。
- *
- * <ul>
- *   <li><b>腿 A（R1/R2）</b>：卡 32 的窗口判据 {@code gap > 0.30×(1−w) ⇒ 不可能翻转} 默认「下位竞争者不动」。本类改成精确耦合式 {@code
- *       margin_A(e,r) = (fusedB_e − δ_e) − (fusedB_r − δ_r)}，{@code flipRisk = margin_A ≤
- *       1e-12}（并列容差 = {@code TIE_EPS}，按风险计，见 R5c）； 并证明窗口判据是该式的<b>保守特例</b>（充分不必要）：{@code gap >
- *       window ⇒ margin_A > 0} 恒成立 ——正向断言因此取 {@code gap > window + TIE_EPS ⇒ flipRisk =
- *       false}（与实现同容差），但 {@code gap ≤ window} 不等于会翻；
- *   <li><b>腿 B（R4）</b>：把「事件发生次数」拆成 {@code markedCount}（被标记，12）与 {@code displacedCount}（分数真的动，8）。
- *       <b>判据的触发量只能是 {@code displacedCount}</b>；
- *   <li><b>R5</b>：判据必须能取反——三组构造对照（不读锚、不跑检索）覆盖「能报翻转 / 耦合托住 / 并列算风险」；
- *   <li><b>R6</b>：结论锚 {@code docs/rag-quality/near-dup-window-coupling-v1.json}（纯 LF，写模式 {@code
- *       -Dnear.dup.window.coupling.write=true}，默认逐字节复算并剔除顶层 {@code runtime}）+ 同名 {@code .md}（≤40
- *       行）。
- * </ul>
- *
- * <p><b>不改常量</b>（D4）：{@code window = 0.30×(1−w)}、三档权重、{@code NEAR_DUPLICATE_FLOOR} 一个不动；本卡产出的是
- * 「判据该怎么算」，不是「阈值该定多少」。{@code IMAGE_ROUTE_WEIGHT_MIRROR} 只是公式镜像，不参与任何生产值。
+ * <p>计算耦合余量 {@code margin_A(e,r) = (fusedB_e − δ_e) − (fusedB_r −
+ * δ_r)}，区分被标记数与实际位移数，并通过构造对照验证判据可取反。写模式开关：{@code -Dnear.dup.window.coupling.write=true}。
  */
 class NearDupWindowCouplingAnalysisTest {
 

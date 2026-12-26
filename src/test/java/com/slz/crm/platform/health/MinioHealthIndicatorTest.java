@@ -20,7 +20,7 @@ import org.springframework.context.annotation.Configuration;
 /**
  * MinIO 健康探测、失败原因明细与条件装配测试。
  *
- * <p>明细要求（TASK-10 AC2）：DOWN 必须自带 endpoint / bucket / error， 让 {@code /actuator/health} 与 Fail-Fast
+ * <p>明细要求：DOWN 必须自带 endpoint / bucket / error，让 {@code /actuator/health} 与 Fail-Fast
  * 都能指名"哪个组件、哪个端点、什么原因"。
  */
 @ExtendWith(MockitoExtension.class)

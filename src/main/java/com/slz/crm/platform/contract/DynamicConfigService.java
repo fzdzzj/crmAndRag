@@ -1,25 +1,6 @@
 package com.slz.crm.platform.contract;
 
-/**
- * 运行期动态配置读取契约（冻结契约，Lane E 实现，B/C/D 消费，D10）。
- *
- * <p>边界：动态配置只负责“可调策略参数”， 不承载密钥/凭据（那些仍走环境变量，见 ProductionConfigurationGuard）。
- *
- * <p>典型键域：
- *
- * <ul>
- *   <li>{@code ai.prompt.system} 系统提示词
- *   <li>{@code rag.retrieval.topK} / {@code rag.retrieval.minScore} / {@code
- *       rag.retrieval.strictKb}
- *   <li>{@code assistant.imageCacheMaxEntries} 图片理解缓存上限（D13）
- *   <li>{@code assistant.intent.categories} 意图/类目（D17）
- * </ul>
- *
- * <p>变更记录：{@code ai.model.*} 六键于 2026-10-17 摘除（wire-built-unfinished-infra，零消费死键）， 模型选择走静态绑定 {@code
- * platform.ai.model.*}。
- *
- * <p>线程安全：实现需支持并发读；热生效由实现内部缓存保证（有界刷新）。
- */
+/** 运行期动态配置读取契约：仅承载可调策略参数（密钥仍走环境变量），实现需支持并发读与有界刷新。 */
 public interface DynamicConfigService {
 
   /**

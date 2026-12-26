@@ -13,14 +13,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 客户公海池超时自动回收调度（add-customer-public-sea-pool 任务 3.1）。
- *
- * <p>每天凌晨 2 点扫描私海客户：有跟进记录且上次跟进（last_activity_time）距今超过 30 天、或无跟进且创建（create_time）距今超过 15
- * 天的客户，批量释放回公海（pool_status=1、owner=null、记录释放时间与原因），并为每家插入 AUTO_RECYCLE 流转日志（operator_id=0
- * 系统）。{@code recycleOverdueCustomers} 同时被 {@code /company/pool/recycle/trigger}
- * 手动触发用于测试与运维（本卡零新权限，复用 113）。
- *
- * <p>并发幂等：单机 Spring {@code @Scheduled} + 条件 SQL（只扫私海 overdue 行）天然幂等；扫描后以 id 收敛再逐行更新并插日志。
+ * 客户公海池超时自动回收调度：每日凌晨 2 点扫描超时未跟进私海客户并释放回公海（手动触发端点复用 113 权限）。
  *
  * <p>单副本假设：无锁单机调度（Spring @Scheduled，无分布式锁），多副本部署会并发触发重复回收扫描。
  */

@@ -17,12 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/**
- * 跨存储对账服务。
- *
- * <p>服务不直接访问 MinIO/Qdrant，而是聚合 {@link ReconciliationSource} 实现； 这样 Lane B 只提供资源快照，Lane D
- * 保留差异判定、报告和审计语义。
- */
+/** 跨存储对账服务：聚合各 {@link ReconciliationSource} 提供的资源快照，统一执行差异判定、报告与审计。 */
 @Service
 public class ReconciliationService {
 

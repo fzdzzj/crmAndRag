@@ -121,8 +121,7 @@ public class AiChatServiceImpl implements AiChatService {
   }
 
   @SuppressWarnings({"PMD.AvoidCatchingGenericException", "PMD.OnlyOneReturn"})
-  // OnlyOneReturn 豁免理由（tighten-pmd-residual-325 任务 6.2）：前置校验各失败分支均需「发错误事件 + complete 后终止」，属守卫式早返回；
-  // 拆分后仍无法等价合并为单出口，机械合并需引入完成标志贯穿全流程，伤害可读性（Q7 拍板口径）。
+  // 前置校验各失败分支均需发送错误事件并关闭发射器后提前终止，合并单出口需额外标志位且损害可读性。
   private void doStreamChat(
       RoleAO currentUser, AssistantChatRequest request, SseEmitter emitter, AiChatResume resume) {
     BaseUnit.setCurrentRole(currentUser);

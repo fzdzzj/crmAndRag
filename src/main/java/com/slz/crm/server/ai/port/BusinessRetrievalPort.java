@@ -4,14 +4,7 @@ import com.slz.crm.platform.contract.SourceReference;
 import com.slz.crm.platform.contract.UserContext;
 import java.util.List;
 
-/**
- * 业务数据语义检索集成缝（add-customer-semantic-retrieval 任务 1.1）。
- *
- * <p>该接口是 Lane C 本地端口（lane-local，对齐 {@link KnowledgeRetrievalPort} 先例），不进入冻结契约包； server 域提供生产实现（权限闸
- * + crm_entity 向量检索），AiChat 检索编排消费。
- *
- * <p>安全红线：无权业务数据绝不出现在检索结果——权限闸在端口实现内收口（与页面/SQL 数据权限 getHighestDataScopeLevel 同源），NONE 级直接空返回零外发。
- */
+/** 业务数据语义检索本地端口：权限闸在端口实现内按最高数据范围级别收口，无权数据时直接返回空结果。 */
 public interface BusinessRetrievalPort {
 
   /**

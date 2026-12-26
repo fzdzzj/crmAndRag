@@ -68,25 +68,9 @@ import org.testcontainers.containers.MySQLContainer;
 import reactor.core.publisher.Flux;
 
 /**
- * 评测端口生产化 · 稀疏腿真 ngram 差异表 + 锚生成（eval-port-production-parity，零 LLM 外呼）。
- *
- * <p>判据 R1/R2/R4/R5/R6 与决策 D1/D2/D6 见 {@code
- * openspec/changes/eval-port-production-parity/proposal.md}。
- *
- * <ul>
- *   <li><b>装置</b>：Testcontainers {@code mysql:8.0.36}（与生产同版本）+ 真 Flyway 迁移建出 V22 的 ngram FULLTEXT
- *       索引；fixture 切片按 {@code RagBenchmarkDataPreparer} 同一批真实分块灌入 {@code document_vector_chunk}，并落
- *       {@code uploaded_file} 归属行（稀疏路授权 JOIN 的执行点）。
- *   <li><b>取候选</b>：一律走生产 {@link SparseRecallService}（同一条 {@code
- *       DocumentVectorChunkMapper#fulltextSearch} SQL、同授权 JOIN、同 {@code is_deleted}/{@code
- *       chunk_role='CHILD'} 过滤），不写裸 MATCH 断言路径。
- *   <li><b>差异表</b>：72 例逐查询对比「bigram 近似（{@link SparseBenchmarkRecallService}）vs 真 ngram」的 top-k
- *       集合重叠数、名次位移、分数 min/p50/max；只报数字，不下结论（措辞禁令由守卫断言）。
- *   <li><b>D6</b>：本类不替换默认 {@code mvn test} 端口，也不改 {@code RagQualityRegressionTest}；无 Docker
- *       时整类跳过（assumeTrue），CI 的 surefire 契约（无 Docker）不变。
- *   <li><b>锚</b>：{@code docs/rag-quality/eval-port-parity-v1.json} + {@code .md}，写模式 {@code
- *       -Deval.port.parity.write=true} 落盘，默认逐字节复算。
- * </ul>
+ * 评测端口稀疏腿真 ngram 差异表生成与复算（零 LLM 外呼）：使用 Testcontainers MySQL 8.0 + Flyway 对比生产 {@link
+ * SparseRecallService} 与 {@link SparseBenchmarkRecallService} 在 72 例上的重叠与位移，写模式开关 {@code
+ * -Deval.port.parity.write=true}，无 Docker 时跳过。
  */
 class EvalPortParitySparseTest {
 

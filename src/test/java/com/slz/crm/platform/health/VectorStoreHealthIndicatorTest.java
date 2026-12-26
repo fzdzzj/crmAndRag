@@ -9,7 +9,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.actuate.health.Health;
 import org.springframework.boot.actuate.health.Status;
 
-/** 向量库健康分级与失败原因明细测试（TASK-10 AC2）。 */
+/** 向量库健康分级与失败原因明细测试。 */
 class VectorStoreHealthIndicatorTest {
 
   private static final String HOST = "127.0.0.1";

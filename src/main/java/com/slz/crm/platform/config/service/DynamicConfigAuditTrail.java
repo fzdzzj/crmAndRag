@@ -12,11 +12,7 @@ import java.time.LocalDateTime;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 
-/**
- * 动态配置的版本历史追加与审计旁路协作类（tighten-pmd-residual-325 任务 6.3 拆自
- * DynamicConfigAdminService，行为等价）。由主类经工厂方法构造，复用主类注入的 historyMapper 与审计 recorder ObjectProvider，保证测试
- * mock 行为不变。
- */
+/** 动态配置的版本历史追加与审计旁路协作类，复用主类注入的 mapper 与审计 recorder。 */
 @Slf4j
 class DynamicConfigAuditTrail {
 

@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * 图片视觉向量库装配（multimodal-shared-space 任务 2.1）。
+ * 图片视觉向量库装配。
  *
  * <p>collection 建制对齐 knowledge_chunk / crm_entity 既有机制：qdrant 态启动即 ensure（派生 properties 的 {@code
  * collection=imageCollection}、{@code dimensions=imageDimensions}）；in-memory 态独立实例，与知识库内存库、业务实体内存库

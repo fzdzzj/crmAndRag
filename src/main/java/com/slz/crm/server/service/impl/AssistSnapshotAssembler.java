@@ -23,18 +23,7 @@ import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 
-/**
- * 终态业务快照装配与序列化（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>归属主类入口 {@code handleAssist} / {@code cancelPendingByRecord} 的终态冻结路径。只读装配 + 一次序列化，
- * 不写库、不带事务注解、不新开事务。
- *
- * <p>按来源模型构建终态快照：
- *
- * <p>审批推进是商机级协助，保留整条商机的活动范围；业务活动和联络任务只冻结 当前来源记录及明确关联的活动，不能因为同一商机而扩大到其他活动。
- *
- * <p>附件只保存 ID、来源模型、名称等元数据，不把下载 URL 写入数据库。协助交付物 属于 assist_request 本身，始终通过实时交付物接口查询，因此不会进入该快照。
- */
+/** 终态业务快照装配与序列化（只读无事务）：按来源模型冻结活动与附件元数据，不写入短期下载链接。 */
 @Slf4j
 class AssistSnapshotAssembler {
 

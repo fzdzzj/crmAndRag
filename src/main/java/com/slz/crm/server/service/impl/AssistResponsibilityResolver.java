@@ -17,14 +17,7 @@ import com.slz.crm.server.mapper.SalesStageApprovalMapper;
 import com.slz.crm.server.mapper.UserMapper;
 import java.util.Objects;
 
-/**
- * 业务责任人 / 可操作性判定（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>归属能力：{@code isCurrentBusinessResponsible}、{@code isOperable}、{@code canWriteAssistDelivery} 及
- * {@code applyAssists} 的发起前置校验。全部为只读判定 + {@link AssistRequestStore} 上的计数查询， 不写库、不带事务注解、不新开事务。
- *
- * <p>多分支判定按「结果标志 + 短路」单出口化：与拆分前的早返回逐场景等价（同一顺序、同一短路点， 不新增也不减少任何一次查询）。
- */
+/** 业务责任人及协助可操作性只读判定协作类（无事务，直接查询只读状态）。 */
 class AssistResponsibilityResolver {
 
   private final UserMapper userMapper;
@@ -52,12 +45,12 @@ class AssistResponsibilityResolver {
     this.store = store;
   }
 
-  /** 按用户 ID 读取用户快照（拆自主类的 userMapper.selectById 调用点，语义与调用时机不变）。 */
+  /** 按用户 ID 读取用户快照。 */
   UserEntity loadUser(Long userId) {
     return userMapper.selectById(userId);
   }
 
-  /** 超管判定：只认 roleId=1，不附加在职状态（在职闸由各调用点自行把握，与拆分前一致）。 */
+  /** 超管判定：只认 roleId=1，不附加在职状态校验。 */
   boolean isSuperAdmin(UserEntity user) {
     return user != null && Objects.equals(user.getRoleId(), 1L);
   }

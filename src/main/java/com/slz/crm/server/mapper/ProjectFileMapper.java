@@ -10,7 +10,7 @@ import org.apache.ibatis.annotations.Param;
 public interface ProjectFileMapper extends BaseMapper<ProjectFileEntity> {
 
   /**
-   * 多值 INSERT 批量落库（A-5+A-16：替代逐条 insert，事务边界由调用方短事务界定）。
+   * 多值 INSERT 批量落库（事务边界由调用方短事务界定）。
    *
    * @param entities 待插入的项目文件实体列表
    * @return 插入行数

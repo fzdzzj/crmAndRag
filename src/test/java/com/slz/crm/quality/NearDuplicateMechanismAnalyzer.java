@@ -7,41 +7,28 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * 近重复三机制离线评估器（retrieval-and-contract-hardening G1 任务 1.3）：余弦锚 540 对 + dHash-64 → M1/M2/M3 全网格。
- *
- * <p><b>判据口径（proposal §1.2，跑前写死、跑后禁改）</b>：{@code retained} = 判 {@code SAME_IMAGE} 或 {@code
- * NEAR_DUPLICATE}（未被丢弃）、{@code dropped} = 判 {@code CROSS_IMAGE}；{@code R_keep} = 同源变体 （{@code
- * near-duplicate} 档）保留占比，{@code L} = 负样本（{@code same-class} + {@code cross-class}）被保留占比。
- *
- * <p><b>为什么不调 {@code src/main}</b>：{@link
- * com.slz.crm.knowledge.retrieval.ImageSimilarityGate#tierOf} 是本卡<b>不许改</b>的 生产实现，这里按同语义（{@code >=
- * threshold} 同图 / {@code >= floor} 近似 / 其余丢弃）<b>独立重写</b>一份，保证"评估器不依赖 被评估对象"，同时用 {@link
- * #THRESHOLD}/{@link #COSINE_FLOOR} 常量把生产现值钉进锚（{@code NearDuplicateMechanismDecisionGuardTest} 守）。
- *
- * <p><b>零外呼</b>：整类只有算术与内存容器，无 I/O、无网络、无环境变量。
- */
+/** 近重复三机制离线评估器（零外呼纯计算）：基于校准余弦与 dHash-64 独立实现阈值判定逻辑，计算 M1/M2/M3 网格上的同源保留率与负样本泄漏率。 */
 final class NearDuplicateMechanismAnalyzer {
 
-  /** 判据 C1：同源保留率下限（proposal §1.2 原文，禁改）。 */
+  /** 同源保留率下限。 */
   static final double C1_MIN_RETENTION = 0.90D;
 
-  /** 判据 C2：负样本泄漏率上限（proposal §1.2 原文，禁改）。 */
+  /** 负样本泄漏率上限。 */
   static final double C2_MAX_LEAKAGE = 0.02D;
 
-  /** 判据 C6：floor 网格下界（含）。 */
+  /** floor 网格下界（含）。 */
   static final double FLOOR_GRID_START = 0.90D;
 
-  /** 判据 C6：floor 网格步长。 */
+  /** floor 网格步长。 */
   static final double FLOOR_GRID_STEP = 0.0005D;
 
-  /** 判据 C6：floor 网格点数。 */
+  /** floor 网格点数。 */
   static final int FLOOR_GRID_POINTS = 200;
 
-  /** 判据 C6：dHash 距离下界（含）。 */
+  /** dHash 距离下界（含）。 */
   static final int DHASH_MIN = 0;
 
-  /** 判据 C6：dHash 距离上界（含）。 */
+  /** dHash 距离上界（含）。 */
   static final int DHASH_MAX = 24;
 
   /** M1 固定的判别阈值 = {@code ImageSimilarityGate.DEFAULT_THRESHOLD}（0.9944），本卡不改它。 */

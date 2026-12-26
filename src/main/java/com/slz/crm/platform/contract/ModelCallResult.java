@@ -1,17 +1,14 @@
 package com.slz.crm.platform.contract;
 
 /**
- * 一次模型调用的统一返回（强制携带 usage 计量）。
- *
- * <p>为什么不能用裸 {@code String}：RAG 原实现 {@code chat(String)} 把文本直接返回， token
- * 消耗无处可记，导致意图/摘要等旁路调用成为计量盲区（D14 明确要求补齐）。 本类型把 usage 变成返回值的一部分，调用方“想丢都丢不掉”。
+ * 一次模型调用的统一返回，强制携带 usage 计量，避免旁路调用成为计量盲区。
  *
  * @param content 模型输出文本（向量调用为 {@code null}，见 {@code vector}）
  * @param vector 向量值（仅 {@link ModelProvider#embed} 填充，其余为 {@code null}）
- * @param promptTokens 输入 token 数，未知为 {@code null}（不同 Provider 口径不一，允许缺失但不允许整条丢失）
+ * @param promptTokens 输入 token 数，未知为 {@code null}
  * @param completionTokens 输出 token 数，未知为 {@code null}
  * @param totalTokens 总 token 数，未知为 {@code null}
- * @param model 实际使用的模型名（可能与配置的“默认模型”不同，例如降级到备用模型）
+ * @param model 实际使用的模型名（可能与默认配置不同，如降级备用模型）
  * @param <T> 内容类型（{@code String} / {@code float[]}）
  */
 public record ModelCallResult<T>(

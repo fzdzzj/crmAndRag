@@ -172,9 +172,7 @@ public class KnowledgeAdminController {
     return Result.success(customerIngestionService.reingestAll());
   }
 
-  // ---------------- unify-vector-ops-endpoints：向量全量回埋统一收口 ----------------
-  // 五个实体（客户/合同/跟进任务/商业活动/销售商机）的统一运维入口，权限全部复用 KNOWLEDGE_ADMIN_MANAGE(900)；
-  // 仅做入口委托，不改各实体回埋服务实现；首次真实调用 /sync/* 属成本敏感操作，须 Owner 显式授权后执行。
+  // 向量全量回埋统一运维入口，全部复用 KNOWLEDGE_ADMIN_MANAGE(900) 权限
 
   /** 单实体全量回埋统一结果（与各实体 ReingestResult 同构：total/success/failure）。 */
   public record SyncResult(int total, int success, int failure) {}

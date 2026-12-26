@@ -17,12 +17,7 @@ import com.slz.crm.server.mapper.SalesStageApprovalMapper;
 import com.slz.crm.server.service.PermissionService;
 import java.util.Objects;
 
-/**
- * 附件模型分支读写判定协作类（tighten-pmd-residual-325 任务 6.4 批C补拆：拆自 {@link AttachmentAccessServiceImpl}，行为等价）。
- *
- * <p>职责：按 modelName 路由的业务记录级读/写范围判定（活动/联络任务/审批/协助交付物/订单项经合同归属）。
- * 用户状态与超管闸门仍归主服务；部门上司读写预留点经回调注入，签名契约不迁移。
- */
+/** 附件模型分支读写判定协作类：按 modelName 路由业务记录级权限，用户状态与超管闸门仍归主服务。 */
 class AttachmentModelScopeChecker {
 
   /** 部门上司写权限预留点回调：本体留在 AttachmentAccessServiceImpl（豁免与签名契约不迁移）。 */

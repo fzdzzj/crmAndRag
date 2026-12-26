@@ -240,7 +240,7 @@ final class RetrievalConfigResolver {
   /**
    * 图文路由融合（per-KB 覆盖优先于全局/默认路由权重）。
    *
-   * <p>异构双空间（multimodal-shared-space 任务 4.2）：文本路命中查自 {@code knowledge_chunk}，图片路命中查自独立 {@code
+   * <p>异构双空间：文本路命中查自 {@code knowledge_chunk}，图片路命中查自独立 {@code
    * knowledge_image}——两路的向量维度与来源都不同源。融合键固定 {@link RetrievalCandidate#fusionKey()} = {@code
    * documentId:chunkId}，而 image 集合里的视觉向量点携带的是其描述切片行主键（{@code chunkId}）与所属文档 {@code documentId}，因此：
    *

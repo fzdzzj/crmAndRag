@@ -12,14 +12,7 @@ import java.util.List;
 import java.util.Objects;
 import org.springframework.dao.DuplicateKeyException;
 
-/**
- * 驳回后重新申请协作类（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>归属主类入口方法 {@code reapply}。事务由主类入口统一开启（{@code @Transactional} 只在主类），本类不带事务注解、 不持有 Spring
- * 自代理、不新开事务：落库经 {@link AssistRequestStore}（主类实例本身）进行，与拆分前主类的自我调用等价。
- *
- * <p>校验顺序逐处保持拆分前的次序：原记录存在 → 申请人或业务负责人 → 原记录已驳回 → 条目合法性 → 幂等（待协助 / 重申请链） → 协助人在职 → 落库。
- */
+/** 驳回后重新申请协作类：依序执行权限、状态、幂等与协助人在职校验后经 {@link AssistRequestStore} 落库。 */
 class AssistReapplyCoordinator {
 
   private final AssistRequestStore store;

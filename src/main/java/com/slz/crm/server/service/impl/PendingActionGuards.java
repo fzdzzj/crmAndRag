@@ -9,10 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 
-/**
- * AI 待确认操作的校验守卫支持类（tighten-pmd-residual-325 任务 6.3 拆自
- * PendingActionServiceImpl，行为等价）。纯静态、无状态，依赖经参数传入。
- */
+/** AI 待确认操作的校验守卫支持类（无状态静态工具）。 */
 final class PendingActionGuards {
 
   private PendingActionGuards() {}

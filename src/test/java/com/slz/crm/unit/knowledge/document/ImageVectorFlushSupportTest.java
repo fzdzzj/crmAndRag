@@ -45,7 +45,7 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.ObjectProvider;
 
 /**
- * multimodal-shared-space 任务 5.1：真视觉向量摄取落库单测（视觉 embedding 全 mock，零外呼零真跑）。
+ * 真视觉向量摄取落库单测（视觉 embedding 全 mock，零外呼零真跑）。
  *
  * <p>覆盖：开关矩阵（描述开 + 视觉关 = 零视觉外呼）/ 视觉向量按切片行回填 documentId+chunkId / payload 与文本口径一致 （sourceType=IMAGE
  * 可回填 SourceReference）/ 独立 image 集合（文本集合零写入）/ 暂存表消费即清 / 视觉 embedding 失败只丢视觉路。

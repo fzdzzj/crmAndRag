@@ -1,10 +1,6 @@
 package com.slz.crm.server.ai.insight;
 
-/**
- * 客户健康等级（add-ai-customer-360-insight 任务 1.2）。
- *
- * <p>确定性映射：EXCELLENT（85-100）/ HEALTHY（70-84）/ WARNING（50-69）/ CRITICAL（&lt;50）， 与提案验收口径逐分对齐。
- */
+/** 客户健康等级枚举：按分数确定性映射为 EXCELLENT(≥85) / HEALTHY(≥70) / WARNING(≥50) / CRITICAL(&lt;50)。 */
 public enum CustomerInsightHealthLevel {
   EXCELLENT,
   HEALTHY,

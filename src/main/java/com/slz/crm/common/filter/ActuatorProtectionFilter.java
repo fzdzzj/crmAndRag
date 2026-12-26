@@ -24,25 +24,15 @@ import org.springframework.http.MediaType;
 import org.springframework.util.StringUtils;
 
 /**
- * /actuator/** 的鉴权过滤器（任务 3 的“Actuator 保护”）。
+ * /actuator/** 鉴权过滤器：放行公开探针，其余端点校验 JWT 并对管理端点限制超管访问。
  *
- * <p>职责：移除 Spring Security 后，Actuator 不能裸奔。本过滤器统一做两件事：
- *
- * <ol>
- *   <li>探针放行：仅放行 {@code platform.actuator.public-paths}（默认 liveness/readiness）；
- *   <li>鉴权：其余端点必须携带有效 JWT；{@code admin-only-paths} 还要求超级管理员（roleId=1）。
- * </ol>
- *
- * <p>为什么用 Filter 而不是 HandlerInterceptor：Actuator 由独立的 {@code EndpointHandlerMapping} 承载，不走 {@code
- * WebMvcConfiguration#addInterceptors}；只挂拦截器会形成“看似有保护、实则裸奔”。
- *
- * <p>线程安全：本类自身无状态（只读配置），可以单例复用。
+ * <p>用 Filter 而非 HandlerInterceptor，因为 Actuator 走独立 EndpointHandlerMapping。本类无状态，可单例复用。
  */
 public class ActuatorProtectionFilter implements Filter {
 
   private static final Logger LOG = LoggerFactory.getLogger(ActuatorProtectionFilter.class);
 
-  /** 标记“已通过鉴权”的请求属性名。预留给后续治理（Lane D）或测试断言使用。 */
+  /** 标记“已通过鉴权”的请求属性名，供后续治理或测试断言使用。 */
   public static final String ATTR_AUTHORIZED = "platform.actuator.authorized";
 
   /** 标记当前访问主体是否超级管理员，供健康端点等后续逻辑复用 */

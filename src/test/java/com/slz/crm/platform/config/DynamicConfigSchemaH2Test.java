@@ -16,9 +16,7 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 /**
  * 动态配置 Flyway 脚本（V6__dynamic_config.sql）的 H2 兼容性测试。
  *
- * <p>为什么需要它：V6 是 Lane E 的库结构交付物，生产走 MySQL（由 integrator 的 Testcontainers IT 在真库上验证），但本 lane 验收需在无
- * Docker 环境自证脚本可执行； 同时保证脚本在 H2（MODE=MySQL，对齐 application-test.yml 的测试数据源）下可重复执行， 避免将来 H2
- * 上下文测试被本脚本卡死。
+ * <p>确保脚本可在无 Docker 环境下自检，并兼容 H2（MODE=MySQL，对齐 application-test.yml）重复执行。
  *
  * <p>本测试不启动 Spring 容器，直接用 JDBC 执行脚本并断言表/列/约束/读写语义。
  */

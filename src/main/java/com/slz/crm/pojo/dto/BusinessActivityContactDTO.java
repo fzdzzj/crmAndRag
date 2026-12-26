@@ -14,7 +14,7 @@ public class BusinessActivityContactDTO {
   /** 商业活动ID */
   private Long activityId;
 
-  /** 联系人ID（关联维护的身份字段：为空时旧实现会一路下探到 list-vs-set 比对或库约束才报错） */
+  /** 联系人ID（必填，避免空值传至下游比对或库约束才报错） */
   @NotNull(message = "联系人ID不能为空")
   private Long contactId;
 

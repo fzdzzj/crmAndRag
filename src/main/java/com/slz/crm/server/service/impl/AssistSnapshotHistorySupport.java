@@ -8,13 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 
-/**
- * 历史快照附件链接装配（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>归属主类入口 {@code getDetail} 的终态分支。只在内存中改写快照 JSON，不落库、不带事务注解、不新开事务。
- *
- * <p>这里不查询来源任务、活动、审批来重建快照，保证协助结束后看到的业务内容不漂移。 下载接口仍会再次验证附件记录与物理文件是否存在，因此文件之后被删除时链接自然失效。
- */
+/** 历史快照附件链接装配：仅在内存中补齐下载链接，不重建历史快照内容，保证协助结束后业务内容不漂移。 */
 @Slf4j
 class AssistSnapshotHistorySupport {
 

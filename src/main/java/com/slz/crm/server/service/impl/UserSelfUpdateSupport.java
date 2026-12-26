@@ -6,9 +6,9 @@ import com.slz.crm.pojo.entity.UserEntity;
 import java.time.LocalDateTime;
 
 /**
- * 自服务信息更新的白名单构造支持类（harden-user-self-update 任务 1.1，拆自 UserServiceImpl 控制 NCSS）。
+ * 自服务信息更新的白名单构造支持类（纯静态、无状态）。
  *
- * <p>纯静态、无状态。白名单即安全边界：任何新字段进入 SET 子句前必须先过自服务准入评审， 严禁把本方法改为反射或 BeanUtils 全量拷贝。
+ * <p>白名单即安全边界，严禁改为反射或 BeanUtils 全量拷贝。
  */
 final class UserSelfUpdateSupport {
 

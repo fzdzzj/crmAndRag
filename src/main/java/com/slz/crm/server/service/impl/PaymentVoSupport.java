@@ -11,7 +11,7 @@ import com.slz.crm.server.mapper.ContractOrderItemMapper;
 import com.slz.crm.server.service.DataConvertService;
 import org.springframework.beans.BeanUtils;
 
-/** 回款 VO 转换与查询条件支持类（tighten-pmd-residual-325 任务 6.3 自 PaymentRecordServiceImpl 拆出，行为等价）。 */
+/** 回款 VO 转换与查询条件支持类。 */
 final class PaymentVoSupport {
   private PaymentVoSupport() {}
 
@@ -34,7 +34,7 @@ final class PaymentVoSupport {
   }
 
   /**
-   * 组装回款分页各字段查询条件（拆自 queryPage，行为等价）。
+   * 组装回款分页各字段查询条件。
    *
    * @param queryWrapper 查询构造器
    * @param dto 查询条件
@@ -77,7 +77,7 @@ final class PaymentVoSupport {
   }
 
   /**
-   * 状态过滤：字符串状态优先转换，否则按数值状态过滤（拆自 queryPage，行为等价）。
+   * 状态过滤：字符串状态优先转换，否则按数值状态过滤。
    *
    * @param queryWrapper 查询构造器
    * @param dto 查询条件

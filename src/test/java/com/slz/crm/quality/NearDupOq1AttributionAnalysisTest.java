@@ -23,28 +23,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 卡 34 · near-dup-oq1-attribution 分析（判据 R0–R8 / 决策 D1–D5 见 {@code
- * openspec/changes/near-dup-oq1-attribution/proposal.md}）。
+ * 零位移事件 {@code delta=0} 成因归因分析（零外呼，仅读冻结锚与三处机制源码字面）。
  *
- * <p><b>零外呼</b>：输入只有卡 32 的冻结锚 {@code docs/rag-quality/near-dup-band-entry-v1.json}、卡 33 的冻结锚 {@code
- * docs/rag-quality/near-dup-window-coupling-v1.json}（两者只读、零字节变动）与三处生产源码的字面；不启动 Spring 上下文、不引用任何
- * provider、不设任何 {@code *_REAL} opt-in。全部产出是算术。
- *
- * <ul>
- *   <li><b>R1</b>：三处机制代码字面逐处落锚（文件 + 运行期定位到的行号 + 一字不差片段）——{@code
- *       DefaultWeightedReranker#normalizeScores} 的 min-max 三分支、{@code
- *       RetrievalConfigResolver#mergeRoute} 的 {@code rerankScore × routeWeight} 累加与 {@code
- *       DEFAULT_IMAGE_ROUTE_WEIGHT = 0.30}、{@code ImageSimilarityGate#downWeightNearDuplicates} 的
- *       {@code rerankScore × weight}；
- *   <li><b>R2/R3</b>：{@code δ = fusedB − fusedA = 0.30 × (1 − w) × r}，反算 {@code r = δ / (0.30 × (1
- *       − w))}， 逐条断言 {@code r ∈ [0, 1]} 与 {@code δ = 0 ⇔ r = 0}；4 条零位移事件因此是<b>结构空操作</b>；
- *   <li><b>R4/R5</b>：结论三档（{@code PROVEN} / {@code CONSISTENT-NOT-PROVEN} / {@code
- *       MISSING-EVIDENCE}）逐条落锚，{"r = 0 由 min-max 末位造成"} 只由一致性检查支持、<b>不升格</b>；判定落 {@code
- *       NEEDS-INSTRUMENTED-RUN}（埋点方案<b>不执行</b>）。
- * </ul>
- *
- * <p><b>不改生产、不改常量</b>（D4）：{@code 0.30}、三档权重 0.75/0.60/0.50、任何阈值一个不动； {@code IMAGE_ROUTE_WEIGHT}
- * 只是公式镜像，不参与任何生产值。
+ * <p>核对 {@code DefaultWeightedReranker#normalizeScores}、{@code RetrievalConfigResolver#mergeRoute}
+ * 与 {@code ImageSimilarityGate#downWeightNearDuplicates} 的源码位置，并按 {@code δ = 0.30 × (1 − w) × r}
+ * 反算每条事件对 {@code r=0} 空操作的贡献。
  */
 class NearDupOq1AttributionAnalysisTest {
 

@@ -4,12 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * SSE 模型块处理协作类（tighten-pmd-residual-325 任务 6.4 批D：拆自 {@link AiChatStreamLifecycle}， 行为等价）。
- *
- * <p>职责：单次模型响应块的处理管线——思考增量提取与推送、可见文本过滤（含思考结束事件与 首 token 统计）、delta 推送。发送失败/被接管的终态处置经 {@link
- * AiChatStreamFinalizer} 委托。
- */
+/** SSE 模型块处理协作类：处理思考增量提取与推送、可见文本过滤与 delta 推送，终态处置委托给 {@link AiChatStreamFinalizer}。 */
 class AiChatStreamChunkProcessor {
 
   private final AiChatStreamFinalizer finalizer;
@@ -72,7 +67,7 @@ class AiChatStreamChunkProcessor {
     return interrupted;
   }
 
-  /** 思考增量处理：提取并发送思考缓冲事件，发送失败返回 true 表示中断（拆自 processChunkOutput，行为等价）。 */
+  /** 思考增量处理：提取并发送思考缓冲事件，发送失败返回 true 表示中断。 */
   private boolean processThinkingChunk(
       AiStreamRegistry.ActiveStream activeStream,
       org.springframework.ai.chat.messages.AssistantMessage output) {
@@ -87,7 +82,7 @@ class AiChatStreamChunkProcessor {
     return interrupted;
   }
 
-  /** 可见文本处理：思考结束事件、首 token 统计、追加 partialAnswer 并推送 delta（拆自 processChunkOutput，行为等价）。 */
+  /** 可见文本处理：发送思考结束事件、首 token 统计、追加 partialAnswer 并推送 delta。 */
   private boolean processVisibleChunk(
       AiStreamRegistry.ActiveStream activeStream,
       org.springframework.ai.chat.messages.AssistantMessage output,

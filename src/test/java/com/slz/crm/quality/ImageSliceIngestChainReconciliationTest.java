@@ -64,29 +64,8 @@ import org.springframework.ai.embedding.EmbeddingRequest;
 import org.springframework.beans.factory.ObjectProvider;
 
 /**
- * 图像切片摄取链逐链对账探针（image-slice-ingest-chain-reconciliation，卡 27，零外呼）。
- *
- * <p>回答卡 26 遗留的归因问题：过闸 41 图 / 文本 embed 实计 36 的缺口是 {@code COUNTER-SUPPRESSED}（计数被测试侧缓存抑制，链路完好）还是
- * {@code CHAIN-BROKEN}（生产链真丢）。判据 R0–R6 见 {@code
- * openspec/changes/image-slice-ingest-chain-reconciliation/proposal.md}。
- *
- * <ul>
- *   <li><b>R0</b>：全程仅 Mockito 桩 {@code ModelProvider}（vision 内容键控确定性描述 / embedImage、embed
- *       确定性向量），结构上零外呼；
- *   <li><b>R1</b>：七链逐链计数（提取图数 → describe 次数 → 过闸数 → 切片数 → 子块行数 → embed 调用次数 → image 向量暂存数），相邻链等式断言
- *       且每链差值显式打印，N=1 与 N=8 两档；
- *   <li><b>R2</b>：同输入无缓存桩 vs 有缓存桩（键 = 完整 embedText）各跑一遍，四数 {@code {invocationsNoCache,
- *       invocationsWithCache, distinctEmbedTexts, childRows}}；同文件名 + 同页码 + 同描述构造必然命中对；
- *   <li><b>R3</b>：两条丢弃语义钉成断言——{@code storage.store} 单图失败只跳过该图；{@code buildSlices} 抛出未兜住异常时整批图片切片丢弃、
- *       文本切片照常；
- *   <li><b>R4</b>：每个图片切片落 {@code (pageNo, rowIndex, embedText)} 三件套并断言 rowIndex 恒 null，由数据推出
- *       embedText 碰撞充分条件；
- *   <li><b>R5/R6</b>：verdict 三选一由测量值机械推导并写锚 {@code
- *       docs/rag-quality/image-slice-ingest-chain-v1.json}（逐字节可复算）； {@code src/main} 零 diff。
- * </ul>
- *
- * <p>包内可见生产类（{@code DocumentIngestionSupport#chunkEmbedAndWrite}、{@code
- * ImageSliceIngestSupport#parseWithImageSlices}）以反射 调用，语义全部来自生产代码本体，不复制常量；{@code src/main} 零改动。
+ * 图像切片摄取链逐链对账测试（零外呼）：验证提取→描述→过闸→切片→子块→嵌入→暂存七步计数等式、无缓存/有缓存碰撞差异及失败丢弃语义，并复算 {@code
+ * docs/rag-quality/image-slice-ingest-chain-v1.json}。
  */
 @DisplayName("图像切片摄取链逐链对账：七链计数 / 缓存抑制判别 / 丢弃语义 / 结论锚（零外呼）")
 class ImageSliceIngestChainReconciliationTest {

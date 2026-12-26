@@ -160,14 +160,8 @@ public class ForeignKeyConfig {
     SALES_OPPORTUNITY_RELATIONS.put(
         SalesStageApprovalEntity.class, Collections.singletonList("opportunityId"));
 
-    // 销售阶段审批表关联的表：空
-    //
-    // 原「审批附件表（approval_attachment.approval_id）」一条已移除
-    // （fix-approval-attachment-cascade-dead-edge）：真库只有多态列 and_id（配 model_name 判别）、
-    // 实体只有 andId，approval_id 从 Wave 0 起即不可解析；生产环境 MP TableInfo 已初始化时该边必抛
-    // ID_NOT_EXISTS，导致已关闭商机删除整事务回滚。附件删除改由
-    // SalesOpportunityServiceImpl#delete 在级联前按 (ModelName.APPROVAL_ATTACHMENT, approvalIds) 显式补删
-    // （canonical removeByIds，含磁盘清理）。附件表本身不被任何其他表引用，子图为空。
+    // approval_attachment 为多态表（and_id + model_name），无法走单列外键级联；
+    // 商机删除前由 SalesOpportunityServiceImpl#delete 显式清理对应附件。
 
     // 角色-权限关联表关联的表：
     // 1. 角色-权限关联表（role_permissions.role_id）

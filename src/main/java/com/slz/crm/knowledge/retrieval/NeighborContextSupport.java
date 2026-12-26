@@ -14,13 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 邻居上下文拼装支持类（tighten-pmd-residual-325 任务 6.3 自 ContextBuilder 拆出，行为等价）。 对每个命中块按 {@code documentId +
- * 相邻 chunkIndex} 从 {@code document_vector_chunk} 快照表取前/后邻居（chunkIndex 为全文档切片序号、0 起，故 ±1
- * 即紧邻；同一序号多行按「同页优先 + 主键小者」确定性取舍），拼装为「[n]（前文承接）邻居 / 命中块 / （后文承接）邻居」。
- *
- * <p>快照批读（update-context-snapshot-batch-read）：多命中的邻居行按 {@code document_id IN + chunk_index IN +
- * chunk_role=CHILD} 有界批次一次取回，批查失败时仅受影响批次按旧路径逐命中回查一次后按原语义降级，
- * 不做无上限重试；行级过滤（同文档、目标序号、同页优先）与逐命中查询完全一致，输出逐字等价。
+ * 邻居上下文拼装支持类：按 {@code document_id + chunk_index ± 1} 批量查询 {@code CHILD} 快照行拼装前后文（批查失败时回退逐命中查一次并降级）。
  */
 final class NeighborContextSupport {
   private static final Logger LOG = LoggerFactory.getLogger(NeighborContextSupport.class);

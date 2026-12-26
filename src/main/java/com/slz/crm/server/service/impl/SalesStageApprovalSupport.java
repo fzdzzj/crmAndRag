@@ -20,16 +20,13 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-/**
- * 阶段审批的查询条件/VO 装配/阶段状态机支持类（tighten-pmd-residual-325 任务 6.3 拆自
- * SalesStageApprovalServiceImpl，行为等价）。纯静态、无状态，mapper 与服务依赖经参数传入。
- */
+/** 阶段审批的查询条件、VO 装配与阶段状态机支持类（无状态静态工具）。 */
 final class SalesStageApprovalSupport {
 
   private SalesStageApprovalSupport() {}
 
   /**
-   * 组装审批分页查询条件（拆自 getPage，行为等价）。
+   * 组装审批分页查询条件。
    *
    * @param queryWrapper 查询构造器
    * @param dto 查询条件
@@ -62,7 +59,7 @@ final class SalesStageApprovalSupport {
   }
 
   /**
-   * 按关联销售机会名称/审批人姓名解析 ID 并加入过滤（拆自 getPage，行为等价）。
+   * 按关联销售机会名称/审批人姓名解析 ID 并加入过滤。
    *
    * @param queryWrapper 查询构造器
    * @param dto 查询条件
@@ -99,7 +96,7 @@ final class SalesStageApprovalSupport {
   }
 
   /**
-   * 审批列表可见范围：管理员看全部已触发审批，其他人限申请人/审批人（拆自 getPage，行为等价）。
+   * 审批列表可见范围：管理员看全部已触发审批，其他人限申请人/审批人。
    *
    * @param queryWrapper 查询构造器
    * @param currentId 当前用户 ID
@@ -135,7 +132,7 @@ final class SalesStageApprovalSupport {
   }
 
   /**
-   * 审批实体转 VO：补齐商机名称/阶段中文/审批人姓名（拆自 getPage，行为等价）。
+   * 审批实体转 VO，补齐商机名称、阶段中文与审批人姓名。
    *
    * @param entity 审批实体
    * @param salesOpportunityMapper 商机 mapper
@@ -284,7 +281,7 @@ final class SalesStageApprovalSupport {
   }
 
   /**
-   * 校验草稿可修改：申请人本人、未提交审批、关联商机未变、备注非空（拆自 updateDraft，行为等价）。
+   * 校验草稿可修改：申请人本人、未提交审批、关联商机未变、备注非空。
    *
    * @param entity 审批实体
    * @param dto 草稿更新请求
@@ -309,7 +306,7 @@ final class SalesStageApprovalSupport {
   }
 
   /**
-   * 校验草稿关联商机与阶段流转仍有效（拆自 updateDraft，行为等价）。
+   * 校验草稿关联商机与阶段流转仍有效。
    *
    * @param entity 审批实体
    * @param dto 草稿更新请求
@@ -332,7 +329,7 @@ final class SalesStageApprovalSupport {
   }
 
   /**
-   * 校验草稿可提交：申请人本人且未提交审批（拆自 submitDraft，行为等价）。
+   * 校验草稿可提交：申请人本人且未提交审批。
    *
    * @param entity 审批实体
    * @param currentId 当前用户 ID

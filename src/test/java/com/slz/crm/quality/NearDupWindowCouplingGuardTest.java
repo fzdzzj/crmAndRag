@@ -17,21 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 卡 33 守卫（near-dup-window-coupling，默认测试集内跑，只读，零外呼）。
- *
- * <p>与 {@link NearDupWindowCouplingAnalysisTest} 分工：分析类负责<b>生成</b>结论锚，本类负责<b>钉死</b>它——两者互不调用，本类的每个
- * 数字都是自己从卡 32 冻结锚重新算出来的。
- *
- * <ul>
- *   <li><b>R1</b>：12 条事件逐条复算（竞争者定位 / δ_r / margin_A / flipRisk），禁抽样；
- *   <li><b>R2</b>：两向断言——正向 {@code gapExceedsWindow ⇒ flipRisk=false}（8 条逐条）；逆否 {@code flipRisk ⇒
- *       gap ≤ window}（真实数据 0 条，空真已显式记锚；非空覆盖由 controls 的 (a)/(c) 两组提供）；
- *   <li><b>R3</b>：4 条假阳性归因恰为 3×COMPETITOR-SYNKS + 1×NO-DISPLACEMENT，两桶判据互不重叠；
- *   <li><b>R4</b>：{@code markedCount=12} / {@code displacedCount=8} / {@code
- *       triggerCount=displacedCount}，4 条 marked-but-not-displaced 逐条与 candidates 行对照；
- *   <li><b>R5</b>：三组构造对照复算（能报翻转 / 耦合托住 / 并列算风险）；
- *   <li><b>R6</b>：上游 4 项锚 SHA-256 实算、锚纯 LF、md ≤40 行、锚与 md 双面 grep 禁式（无阈值取值主张）。
- * </ul>
+ * {@code near-dup-window-coupling-v1} 锚守卫（只读，零外呼）：复算 12 条事件耦合余量、假阳性两桶归因、被标记与位移计数分离、三组构造对照及上游 SHA。
  */
 class NearDupWindowCouplingGuardTest {
 

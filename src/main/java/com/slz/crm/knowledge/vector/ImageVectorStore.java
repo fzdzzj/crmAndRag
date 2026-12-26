@@ -7,7 +7,7 @@ import com.slz.crm.platform.contract.VectorSearchRequest;
 import java.util.List;
 
 /**
- * 图片视觉向量库（multimodal-shared-space 任务 2.1）。
+ * 图片视觉向量库。
  *
  * <p>{@code knowledge_image} 集合的装配载体：底层持有独立的 {@link QdrantVectorStore}（派生 properties，{@code
  * collection=imageCollection}，{@code dimensions=imageDimensions}）或 {@link InMemoryVectorStore} 实例，

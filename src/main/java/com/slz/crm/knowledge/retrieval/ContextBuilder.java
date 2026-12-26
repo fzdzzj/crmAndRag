@@ -17,24 +17,23 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 /**
- * 上下文组装器（add-context-compression-and-enrichment）：邻居上下文增强（方案04）+ 超预算压缩（方案10）。
+ * 上下文组装器：邻居上下文增强 + 超预算压缩。
  *
- * <p>邻居增强（任务 1.1）：对每个命中块从 {@code document_vector_chunk} 快照表取同文档紧邻切片（±1；同序号多行按「同页优先 + 主键小者」取舍），
+ * <p>邻居增强：对每个命中块从 {@code document_vector_chunk} 快照表取同文档紧邻切片（±1；同序号多行按「同页优先 + 主键小者」取舍），
  * 拼装为「[n]（前文承接）邻居 / 命中块 / （后文承接）邻居」。
  *
- * <p>超预算压缩（任务 2.1/2.2）：拼装结果超过 {@code rag.context.token-budget} 时交给压缩器收敛， 按 {@code
- * rag.context.compressor.mode = rule | llm} 选择（默认 rule，llm 未装配或值非法落规则链）。
+ * <p>超预算压缩：拼装结果超过 {@code rag.context.token-budget} 时交给压缩器收敛，按 {@code rag.context.compressor.mode =
+ * rule | llm} 选择（默认 rule，llm 未装配或值非法时回退规则链）。
  *
- * <p>引用完整性约束（rag-context 规范）：邻居只进上下文、绝不进 {@code SourceReference}；[n] 编号与 sources
- * 下标的一一对应不受邻居拼装与压缩影响。
+ * <p>引用完整性约束：邻居只进上下文、绝不进 {@code SourceReference}；[n] 编号与 sources 下标的一一对应不受邻居拼装与压缩影响。
  *
- * <p>双粒度父块展开（提案4 任务 3.3，方案03 Small-to-Big）：{@code rag.context.parent-expand}（默认 on）
- * 开启后命中的子块带父块则父块全文进上下文（生成单元），引用仍指命中小块；未挂父块的命中逐块回退邻居拼装，与提案3完成态一致。
+ * <p>双粒度父块展开（Small-to-Big）：{@code rag.context.parent-expand}（默认 on）
+ * 开启后命中的子块若带父块则以父块全文进上下文，引用仍指向命中小块；未挂父块的命中逐块回退邻居拼装。
  *
- * <p>快照批读（update-context-snapshot-batch-read）：子块、父块与回退邻居的快照行按有界批次一次取回，替换旧的逐命中查询；输出与旧路径逐字等价，
- * 授权与模型/向量库调用次数不变；批查失败仅受影响批次按旧路径逐条回查一次后按原语义降级（详见 {@link NeighborContextSupport}）。
+ * <p>快照批读：子块、父块与回退邻居的快照行按有界批次一次取回；输出与逐条查询等价， 批查失败时仅受影响批次按逐条回查一次后再按原语义降级（详见 {@link
+ * NeighborContextSupport}）。
  *
- * <p>开关与失败边界：{@code rag.context.neighbors = 0 | 1}（默认 1；0 = 输出与升级前逐字一致）；快照表不可用（DB
+ * <p>开关与失败边界：{@code rag.context.neighbors = 0 | 1}（默认 1，0 为不拼邻居）；快照表不可用（DB
  * 异常）时按无邻居/无父块降级并告警，不拖垮检索链。
  */
 @Service

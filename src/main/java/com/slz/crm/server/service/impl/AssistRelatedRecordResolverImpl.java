@@ -66,7 +66,7 @@ public class AssistRelatedRecordResolverImpl implements AssistRelatedRecordResol
   private record RelatedIds(Long opportunityId, Long companyId, Long contactId) {}
 
   /**
-   * 按协助来源模型解析关联 ID（拆自 resolve，行为等价）。
+   * 按协助来源模型解析关联 ID。
    *
    * @param assist 协助申请实体（已校验非空）
    * @return 关联 ID 集合

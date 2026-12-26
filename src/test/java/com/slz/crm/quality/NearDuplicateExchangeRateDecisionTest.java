@@ -24,32 +24,24 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 近重复交换率决策锚的唯一生成/断言入口（evidence-to-operations G1 任务 1.2.1~1.2.2）。
- *
- * <p><b>唯一写入口</b>：只有 {@code -Dnear.dup.exchange.write=true} 时才写 {@code
- * docs/rag-quality/near-dup-exchange-rate-v1.json}；默认模式复算全网格后<b>只断言不写</b>，且与已提交锚<b>逐字节相等</b>
- * （锚内无时间戳等 volatile 字段，字节比对可行）。
- *
- * <p><b>E2 跨锚一致性</b>：{@code R(f)} 与上一卡锚 {@code near-dup-mechanism-decision-v1.json} 的 M1
- * 网格<b>逐点相等</b>， 任一不等即失败（防两份锚各说各话）。
- *
- * <p><b>零外呼</b>：余弦取自已提交校准锚（历史真跑产物），本类不调用任何模型接口、不读环境变量、不读 {@code .env}， {@code externalCalls} 恒为 0。
+ * 近重复交换率决策锚（{@code docs/rag-quality/near-dup-exchange-rate-v1.json}）生成与逐字节复算测试（零外呼，写模式开关 {@code
+ * -Dnear.dup.exchange.write=true}），并核对与 {@code near-dup-mechanism-decision-v1.json} 的跨锚一致性。
  */
 class NearDuplicateExchangeRateDecisionTest {
 
-  /** 余弦校准锚（数据真相源，本卡只读）。 */
+  /** 上游余弦校准锚路径（只读）。 */
   private static final Path CORPUS_FILE =
       Path.of("docs", "rag-quality", "image-threshold-calibration-v2.json");
 
-  /** corpusAnchorSha256 的历史登记值（proposal §1.1，任务 0.4 复算一致）。 */
+  /** corpusAnchorSha256 的登记值。 */
   private static final String CORPUS_SHA256_REGISTERED =
       "82d24204fba8029673d18ea5685964cf4134d2c43e3da5746986881bf35bdc65";
 
-  /** 上一卡机制决策锚（E2 跨锚比对面 + sourceAnchor，本卡只读）。 */
+  /** 上游机制决策锚路径（只读）。 */
   private static final Path SOURCE_ANCHOR_FILE =
       Path.of("docs", "rag-quality", "near-dup-mechanism-decision-v1.json");
 
-  /** 交换率决策锚（本卡唯一写入口的产物）。 */
+  /** 交换率决策锚路径。 */
   private static final Path DECISION_FILE =
       Path.of("docs", "rag-quality", "near-dup-exchange-rate-v1.json");
 

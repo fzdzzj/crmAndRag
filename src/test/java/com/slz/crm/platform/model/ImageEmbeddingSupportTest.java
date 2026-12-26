@@ -19,7 +19,7 @@ import org.springframework.mock.env.MockEnvironment;
 import reactor.core.publisher.Flux;
 
 /**
- * multimodal-shared-space 任务 5.1：DashScope 文本-图像联合 embedding 协议单测（本地 HTTP 桩，零真外呼）。
+ * DashScope 文本-图像联合 embedding 协议单测（本地 HTTP 桩，零真外呼）。
  *
  * <p>覆盖：请求体形态（model + image data URI）/ 向量与 usage 解析 / 业务错误码与空向量抛错 / 接口默认实现 （未实现视觉 embedding 的
  * Provider 抛 {@link UnsupportedOperationException}）。

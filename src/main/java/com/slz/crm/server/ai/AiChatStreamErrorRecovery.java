@@ -7,13 +7,7 @@ import java.util.concurrent.TimeoutException;
 import lombok.extern.slf4j.Slf4j;
 import reactor.core.scheduler.Schedulers;
 
-/**
- * SSE 流错误处置协作类（tighten-pmd-residual-325 任务 6.4 批D：拆自 {@link AiChatStreamLifecycle}， 行为等价）。
- *
- * <p>职责：模型流错误后的处置链——被接管判定 → 同模型连接重试（零输出且连接型异常，最多 2 次）→ 备用模型切换（零输出）→
- * 静态兜底文案与终态落库；以及外部请求触发的终止路径——用户取消、 客户端断开兜底清理、断开回调收尾。重新订阅经 {@link StreamResubscriber} 回调
- * 回到生命周期入口，终态处置经 {@link AiChatStreamFinalizer} 委托。
- */
+/** SSE 流错误处置协作类：协调连接重试（零输出限 2 次）、备用模型降级、静态兜底及用户取消/断连清理。 */
 @Slf4j
 class AiChatStreamErrorRecovery {
 

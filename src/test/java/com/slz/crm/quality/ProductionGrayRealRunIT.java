@@ -66,34 +66,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import reactor.core.publisher.Flux;
 
 /**
- * 真共享空间生产灰度真跑（production-gray-real-run 任务 2.1 / 2.2 / 3.1，failsafe IT，A 档真跑）。
- *
- * <p><b>与前四张卡的差别只有一处，但那一处就是本卡全部价值</b>：语料从"程序化确定性 PDF"（{@code pdfBytes()} 现场生成）换成
- * <b>真实公有领域政府出版物</b>（{@code src/test/resources/rag-quality/real-pdf/}，NIST/DOE，来源与授权登记在 {@code
- * sources.json}）。 链路其余部分逐段走生产实现，一行不改：
- *
- * <ol>
- *   <li><b>真 PDF → 真切片</b>：{@link PdfImageSliceIngestService#buildSlices}（总开关 + 视觉路开）内部 {@code
- *       PdfImageExtractor} 从页资源字典取 {@code PDImageXObject} → 解码 PNG → 真 {@code vision} 描述 → 质量闸门 →
- *       落资产 → {@code embedImage} 真视觉向量暂存；
- *   <li><b>真落库口径</b>：{@link ImageVectorFlushSupport#flush} 按 storageKey 回填到切片行（{@code chunkId} =
- *       生产切片行主键），payload 走 {@code DocumentIngestionSupport#createVectorRecord} 单一实现 → image 集合；
- *   <li><b>文本集合</b>：同一批 VLM 描述文本经真文本 embedding → 文本集合（图文双集合并存，互不替代）；
- *   <li><b>query-by-image</b>：查询图 = <b>落盘的那张</b> PNG 字节重新真 {@code embedImage}，经生产 {@link
- *       KnowledgeRetrievalServiceImpl} 图片视觉路召回 image 集合，黄金 id 走生产口径 {@code IMAGE:{行主键}}；
- *   <li><b>成本基线</b>：{@link CountingProvider} 在真调用点累加调用次数、token 与耗时，落盘 {@code
- *       docs/rag-quality/production-gray-cost-v1.json}（本卡唯一成本真相源）。
- * </ol>
- *
- * <p><b>门控</b>：沿用 {@code RAG_VISION_EMBED_REAL=1} + {@code DASHSCOPE_API_KEY}（env 或仓库根 {@code
- * .env}），<b>不新开键</b>；任一不满足整类 Assume 跳过、构建不失败——<b>默认 CI 与本地 verify 恒零外呼</b>（复用 {@code
- * ImageCrossModalBenchmarkIT#requireRealRun} 的同一枚门控）。
- *
- * <p><b>判据（跑之前固定，不按结果调参）</b>：① 每份资产至少出 1 个切片、全批 ≥3 个（少于 3 说明真实 PDF 的图没走通链路）；② 每条 query-by-image
- * 都召回自己的切片（同图余弦 ≥ 0.90，阈值复用 {@code ImageCrossModalSuite}）；③ 异图余弦必须低于同图余弦（真视觉把不同图分得开，
- * 但不设硬阈值——真实语料的异图关系不是程序化语料那种"摆好的"关系）；④ 文本集合那条对照路同样命中自己的切片。
- *
- * <p><b>边界</b>：本类只读真实 PDF，不回写资产、不碰既有 baseline（v1~v7 / image / pdf 锚）、不改任何生产开关默认值。
+ * 多模态真共享空间灰度真跑测试：基于真实公有领域 PDF 验证图片切片提取、视觉向量落库、query-by-image 召回与成本计量（需显式 {@code
+ * RAG_VISION_EMBED_REAL=1} opt-in，默认跳过，不修改资产或既有基线）。
  */
 @DisplayName("真共享空间生产灰度真跑（真实 PDF 资产，RAG_VISION_EMBED_REAL 显式 opt-in）")
 class ProductionGrayRealRunIT {

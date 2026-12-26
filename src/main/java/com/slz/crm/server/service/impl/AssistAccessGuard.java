@@ -11,15 +11,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * 协助记录可见性与参与人守卫（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>归属能力：协助详情可见性、来源附件统一闸门（{@code requirePendingAssistSource}）、联络任务参与人闸门、
- * 协助列表隐私过滤。全部为只读判定，不写库、不带事务注解、不新开事务。
- *
- * <p>守卫式早返回保留原语义：每个方法各自只有一处返回，为「单出口」把整段判定塞进分支只会更晦涩； 除 {@code visibleAssists}
- * 外全部以异常收口，与拆分前的抛出点、错误码、提示语逐处一致。
- */
+/** 协助记录可见性与参与人守卫（只读判定，无事务）：负责详情可见性、来源附件与任务参与人权限及列表隐私过滤。 */
 class AssistAccessGuard {
 
   private final AssistRequestStore store;

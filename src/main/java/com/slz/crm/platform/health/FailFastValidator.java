@@ -20,25 +20,10 @@ import org.springframework.boot.actuate.health.Status;
 import org.springframework.stereotype.Component;
 
 /**
- * 启动期依赖 Fail-Fast 校验（TASK-10）。
+ * 启动期依赖 Fail-Fast 校验：容器 refresh 期按 {@code readiness} 指示器探测必需依赖，超时或非 UP 直接阻断启动。
  *
- * <p>在容器 refresh 期（{@code @PostConstruct}，早于 Web 端口监听）逐个探测关键依赖，任一必需依赖不是 UP 就抛 {@link
- * IllegalStateException} 中断启动。此前的行为是静默降级：Qdrant/MinIO 不可达只记一行 warn，应用照常对外服务， 错误被推到第一次检索/上传时才炸。
- *
- * <p>三条设计约定：
- *
- * <ul>
- *   <li><b>与 {@code /actuator/health} 同源</b>：探测走 {@link HealthContributorRegistry} 按组件名取指示器（{@code
- *       db} / {@code vectorStore} / {@code minio}，即 readiness 分组里那三个名字）， 校验结论与健康端点不会出现"一端说 DOWN、一端说
- *       UP"的分歧；
- *   <li><b>预算硬截断</b>：每个依赖单独一线程，超过 {@code app.dependency.health-timeout-ms} 即判失败， 慢依赖（Hikari 默认 30s
- *       连接超时、gRPC 重试）不得把启动拖过 3s；
- *   <li><b>按 provider 门控</b>：{@code rag.vector-store.provider=in-memory} 或 {@code
- *       knowledge.storage.provider=in-memory} 时对应组件不参与校验（H2/内存回退的测试与本地场景不该被生产依赖挡住启动）。
- * </ul>
- *
- * <p>{@link ObjectProvider} 而非直接注入 {@link HealthContributorRegistry}：该注册表由 actuator 端点自动配置提供，
- * 端点被关闭时它不存在——此时告警放行， 不新增一种"因为运维摘掉 actuator 而起不来"的故障面。
+ * <p>memory/in-memory provider 自动跳过对应外部依赖校验；{@code HealthContributorRegistry} 缺省时告警放行，避免关闭 actuator
+ * 后无法启动。
  */
 @Component
 public class FailFastValidator {

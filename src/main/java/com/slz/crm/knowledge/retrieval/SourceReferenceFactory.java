@@ -6,13 +6,7 @@ import com.slz.crm.platform.contract.VectorSearchHit;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * 向量命中 → 来源引用映射（add-kb-image-slice-retrieval 任务 2.1 从 {@link KnowledgeRetrievalServiceImpl} 抽出）。
- *
- * <p>契约面零改动：仍然只填 {@link SourceReference} 既有十字段；新增的只是 {@code sourceType=IMAGE} 取值与其字段口径 （受控解冻登记见
- * {@code openspec/changes/add-kb-image-slice-retrieval/specs/knowledge-rag/spec-delta.md}）： {@code
- * documentId}=图片资产 id、{@code filename}=描述摘要、{@code chunkId}={@code IMAGE:{资产id}}。
- */
+/** 向量命中到 {@link SourceReference} 的统一映射工厂；图片资产命中按 {@code IMAGE:{id}} 口径填充引用字段。 */
 public final class SourceReferenceFactory {
 
   /** 图片资产摘要长度上限（{@code filename} 只放摘要，完整描述在 {@code excerpt}）。 */

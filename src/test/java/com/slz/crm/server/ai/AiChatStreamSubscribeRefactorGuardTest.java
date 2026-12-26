@@ -14,17 +14,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * AI 流订阅重构守卫（卡 P-e）：纯 JVM 静态扫描，锁三类回归。
- *
- * <ol>
- *   <li>{@code AiChatStreamLifecycle} 的流装配必须以 {@code onErrorResume} 在流内吸收错误并以 {@code Flux.empty()}
- *       正常收束，{@code doOnComplete} 保持在 {@code onErrorResume} 上游，且不出现 {@code
- *       .doOnError(...).subscribe()} 裸订阅反模式（逃逸错误会落入 Hooks.onErrorDropped 静默丢失）；
- *   <li>{@code ReactorOnErrorDroppedExtension} 不再保留 expectDropped 白名单方法与豁免类型登记字段；
- *   <li>全量测试源码零 expectDropped 调用（零白名单断言，卡 P-e 后不存在任何合法丢弃）。
- * </ol>
- *
- * <p>扫描相对仓库根目录进行（surefire 工作目录 = 模块 basedir），与既有守卫测试同构。
+ * AI 流订阅重构守卫：校验 {@code AiChatStreamLifecycle} 通过 {@code onErrorResume} 在流内吸收异常并收束，且 {@code
+ * ReactorOnErrorDroppedExtension} 与全量测试不再保留 {@code expectDropped} 白名单。
  */
 @DisplayName("AI 流订阅重构守卫（卡 P-e）：onErrorResume 内化错误 + 白名单零残留")
 class AiChatStreamSubscribeRefactorGuardTest {

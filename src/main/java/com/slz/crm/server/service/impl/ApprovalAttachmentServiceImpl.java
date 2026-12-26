@@ -60,10 +60,10 @@ public class ApprovalAttachmentServiceImpl
 
   @Autowired private AttachmentAccessService attachmentAccessService;
 
-  /** 批量落库的短事务管理器（E-15：磁盘写入已移出事务，仅批量 INSERT 走此事务）。 */
+  /** 批量落库专用短事务管理器（磁盘写入在事务外执行）。 */
   @Autowired private PlatformTransactionManager transactionManager;
 
-  /** VO 组装与删除权判定协作类工厂：以本类既有依赖构造，保持单测零注入可测（任务 6.3 拆出）。 */
+  /** 构建 VO 组装与删除权判定协作类（复用本类既有依赖）。 */
   private ApprovalAttachmentVoSupport voSupport() {
     return new ApprovalAttachmentVoSupport(
         baseMapper,
@@ -76,12 +76,7 @@ public class ApprovalAttachmentServiceImpl
         attachmentAccessService);
   }
 
-  /**
-   * 批量保存附件（E-15 行为增强）。
-   *
-   * <p>旧实现「逐条写盘 + 逐条 insert，中途失败留半提交附件」；现改为：先全部 IOUtils.writeFile 落盘（任一失败即清盘已写
-   * 文件并按原异常上抛），再在短事务内一次批量 INSERT（落库失败 → 事务回滚 + 清盘 + 原异常上抛）。对外签名与异常类型不变。
-   */
+  /** 批量保存附件：先全部写盘再批量落库，任一步失败即清盘补偿，避免半提交残留。 */
   @SuppressWarnings("PMD.AvoidCatchingGenericException") // 写盘+落库多源，失败按原异常上抛并清盘补偿
   @Override
   public void saveBatch(List<ApprovalAttachmentDTO> list) {

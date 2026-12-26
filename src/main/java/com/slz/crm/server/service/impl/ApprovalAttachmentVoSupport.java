@@ -26,10 +26,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/**
- * 审批附件 VO 组装与删除权判定支持类（tighten-pmd-residual-325 任务 6.3 自 ApprovalAttachmentServiceImpl 拆出，行为等价）。
- * 聚合上传人姓名/下载令牌 URL 填充与「申请人或业务创建人」跨模块判定。
- */
+/** 审批附件 VO 组装与删除权判定支持类：填充上传人姓名与下载令牌 URL，并判定申请人或业务创建人删除权。 */
 class ApprovalAttachmentVoSupport {
   private final ApprovalAttachmentMapper attachmentMapper;
   private final UserMapper userMapper;

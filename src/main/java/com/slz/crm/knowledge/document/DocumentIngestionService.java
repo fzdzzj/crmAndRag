@@ -304,11 +304,11 @@ public class DocumentIngestionService {
   }
 
   /**
-   * 按文档重建入库（提案4 任务 4.1，方案02/05 上线后存量迁移的幂等入口）： 同一 documentId 重切分 → 重嵌入 → 重写 DB 与向量库；失败复用 {@link
-   * #markFailed} 清理语义（清向量+物理清切片+标 FAILED 可重试，不留半量检索结果）。
+   * 按文档重建入库（存量迁移的幂等入口）：同一 documentId 重切分 → 重嵌入 → 重写 DB 与向量库；失败复用 {@link #markFailed}
+   * 清理语义（清向量+物理清切片+标 FAILED 可重试，不留半量检索结果）。
    *
-   * <p>授权：仅知识库写授权用户可触发（超管/库主/成员写角色）；类目沿用旧切片行的 快照（uploaded_file 不落类目，保证重建不改检索过滤口径）。每次触发（成功/失败/拒绝）
-   * 均落平台治理审计（任务 4.3）。
+   * <p>授权：仅知识库写授权用户可触发（超管/库主/成员写角色）；类目沿用旧切片行的快照（uploaded_file 不落类目，保证重建不改检索过滤口径）；
+   * 每次触发（成功/失败/拒绝）均记录平台治理审计。
    */
   @SuppressWarnings("PMD.AvoidCatchingGenericException") // 文件I/O+DB+嵌入外呼多源，宽捕获标记失败并审计后上抛
   public DocumentIngestionResult reingest(String documentId, UserContext user) {

@@ -12,10 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/**
- * 用户的部门校验与 VO 部门名填充支持类（tighten-pmd-residual-325 任务 6.3 拆自 UserServiceImpl，行为等价）。纯静态、无状态，mapper
- * 与数据转换服务经参数传入。
- */
+/** 用户的部门校验与 VO 部门名填充支持类（无状态静态工具）。 */
 final class UserDeptSupport {
 
   private UserDeptSupport() {}

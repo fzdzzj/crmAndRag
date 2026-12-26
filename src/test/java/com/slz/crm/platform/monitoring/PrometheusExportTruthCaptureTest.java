@@ -22,26 +22,11 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * 真相采集（TASK-16 步骤 1）：把 {@code /actuator/prometheus} 的<b>实际</b>导出名与 label 键采集到 {@code
- * target/prometheus-export/}，作为 {@code deploy/prometheus/expected-metric-names.txt} 的唯一来源。
+ * Prometheus 真实指标名采集测试：启动完整上下文从 {@code /actuator/prometheus} 采集实际导出名与 label 至 {@code
+ * target/prometheus-export/}，供 {@code deploy/prometheus/expected-metric-names.txt} 对齐。
  *
- * <p>为什么必须真起上下文：Micrometer→Prometheus 的改名规则（点转下划线、counter 追加 {@code _total}、gauge 按 baseUnit
- * 追加单位后缀）只有注册表本体说了算。TASK-16 修掉的正是"手抄名字导致告警永不触发"，所以名字一律以此处采集结果为准。
- *
- * <p>两个必须的测试装配开关（都是踩过坑才知道的，别删）：
- *
- * <ul>
- *   <li>{@link AutoConfigureObservability}：Boot 3.5 的 {@code ObservabilityContextCustomizerFactory}
- *       默认往测试上下文注入 {@code management.defaults.metrics.export.enabled=false}，把所有 registry
- *       导出关掉——不加这个注解，注入的 MeterRegistry 是 {@code
- *       SimpleMeterRegistry}，采集到的是假真相（生产不受该开关影响，它只作用于测试上下文）。
- *   <li>{@code platform.actuator.protected-enabled=false}：{@code /actuator/prometheus} 在
- *       ActuatorProtectionFilter 的超管名单里，测试无 JWT 会被拦成 401。
- * </ul>
- *
- * <p>重生成方式（改动线程池指标生产端后必须重跑并同步 fixture）：{@code mvn -B -ntp test
- * -Dtest=PrometheusExportTruthCaptureTest}，用 {@code
- * target/prometheus-export/expected-metric-names.txt} 覆盖仓库内 fixture（保留 fixture 头部的来源说明）。
+ * <p>需保留 {@link AutoConfigureObservability}（防止 Boot 测试上下文禁用 metrics 导出）与 {@code
+ * platform.actuator.protected-enabled=false}（避免无 JWT 被拦截）。
  */
 @SpringBootTest(
     classes = CrmApplication.class,

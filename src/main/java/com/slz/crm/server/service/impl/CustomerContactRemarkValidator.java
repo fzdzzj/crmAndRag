@@ -32,13 +32,7 @@ final class CustomerContactRemarkValidator {
     insertRemarks(contactId, remarks, creatorId, mapper);
   }
 
-  /**
-   * 校验并插入联系人备注（不删除已有备注，remarks 为空时无操作）。
-   *
-   * <p>E-14：旧实现「逐条校验 + 逐条 insert」，第 N 条非法时前 N-1 条已入库；现改为先把全部 DTO 校验一遍（任一非法即零写入）， 再构建实体列表调一次 {@code
-   * mapper.insertBatch}（XML foreach 多值 INSERT 已存在）。实体装饰 （BeanUtils 拷贝 +
-   * contactId/creatorId）与旧实现一致；create_time 显式填充，等价旧单条 insert 的库默认值。
-   */
+  /** 先全量校验备注再单次批量插入（空列表无操作），任一非法时保证零写入；显式填充 create_time。 */
   static void insertRemarks(
       Long contactId,
       List<CustomerContactRemarkDTO> remarks,
@@ -53,7 +47,7 @@ final class CustomerContactRemarkValidator {
       validateRemarkType(remark);
     }
 
-    // 2. 构建实体（装饰与旧实现一致）后一次批量插入
+    // 2. 构建实体后一次批量插入
     List<CustomerContactRemarkEntity> entities = new ArrayList<>(remarks.size());
     LocalDateTime createTime = LocalDateTime.now();
     for (CustomerContactRemarkDTO remark : remarks) {
@@ -129,7 +123,7 @@ final class CustomerContactRemarkValidator {
     }
   }
 
-  /** 禁止填写姓名和出生日期（拆自 validateForbiddenFieldsByRemarkType，行为等价） */
+  /** 禁止填写姓名和出生日期 */
   private static void forbidNameAndBirthday(
       CustomerContactRemarkDTO remark, RemarkType remarkType) {
     if (remark.getRemarkName() != null && !remark.getRemarkName().trim().isEmpty()) {
@@ -140,7 +134,7 @@ final class CustomerContactRemarkValidator {
     }
   }
 
-  /** 禁止填写备注内容和姓名（拆自 validateForbiddenFieldsByRemarkType，行为等价） */
+  /** 禁止填写备注内容和姓名 */
   private static void forbidContentAndName(CustomerContactRemarkDTO remark, RemarkType remarkType) {
     if (remark.getRemarkContent() != null && !remark.getRemarkContent().trim().isEmpty()) {
       throw new BaseException(ErrorCode.PARAM_FORMAT_ERROR, remarkType.getDesc() + "类型不能填写备注内容");
@@ -150,7 +144,7 @@ final class CustomerContactRemarkValidator {
     }
   }
 
-  /** 禁止填写备注内容（拆自 validateForbiddenFieldsByRemarkType，行为等价） */
+  /** 禁止填写备注内容 */
   private static void forbidContent(CustomerContactRemarkDTO remark, RemarkType remarkType) {
     if (remark.getRemarkContent() != null && !remark.getRemarkContent().trim().isEmpty()) {
       throw new BaseException(ErrorCode.PARAM_FORMAT_ERROR, remarkType.getDesc() + "类型不能填写备注内容");

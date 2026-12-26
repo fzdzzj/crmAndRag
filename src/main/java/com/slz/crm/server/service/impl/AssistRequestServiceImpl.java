@@ -37,23 +37,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 协助申请服务实现。
+ * 协助申请服务实现：仅负责公共方法入口、{@code @Transactional} 事务边界与同包协作类的懒初始化装配。
  *
- * <p>tighten-pmd-residual-325 任务 6.5（F-4 批）：本类原为 1940 行 / 83 方法的巨类（类级 NCSS 830、圈复杂度 442、 35 条
- * OnlyOneReturn，并因「同一聚合根的事务边界不宜被切开」豁免了 TooManyMethods）。本批按职责域把校验、装配、
- * 查询、权限守卫、快照全部拆到同包协作类；本类只保留三件事：接口入口（26 个公共方法）、 {@code @Transactional} 事务边界、协作对象的懒初始化装配。分片 D 任务 4.5
- * 的 TooManyMethods 豁免随拆分一起删除。
- *
- * <p>事务口径（本批硬约束）：{@code @Transactional} 注解只留在本类的公共入口方法上。协作类不带事务注解、 不持有 Spring 自代理、不新开事务；它们经 {@link
- * AssistRequestStore}（由 {@link AssistRequestStoreAdapter} 转交给本类实例）读写协助记录， 与拆分前本类内部的自我调用逐处等价 ——
- * 跨类调用既不新增事务、也不提前提交，传播语义不变。
- *
- * <p>装配口径：协作对象懒初始化（构建后内容不可变，竞态只会产生等价实例）。这样既不改动 Spring 装配面， 也保持既有单测的 {@code @InjectMocks} /
- * {@code @Spy} 用法可用（与 F-3 批C {@code DataScopeServiceImpl} 同法）； 协作类拿到的是注入好的同一批 mapper / service
- * 实例，测试里就是同一批 mock。
- *
- * <p>行为等价基准：{@code AssistRequestSplitEquivalenceTest}（状态机主干 / reapply 幂等与越权 / 快照与内容装配保真）
- * 在拆分前后各跑一遍且逐条绿，与既有 {@code AssistRequestServiceTest} 一起构成本批的等价网。
+ * <p>协作类不加事务注解，通过 {@link AssistRequestStore} 经本实例读写记录以保持统一事务传播语义。
  */
 @Service
 public class AssistRequestServiceImpl extends ServiceImpl<AssistRequestMapper, AssistRequestEntity>

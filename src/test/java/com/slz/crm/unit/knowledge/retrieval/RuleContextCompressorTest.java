@@ -7,15 +7,12 @@ import com.slz.crm.knowledge.retrieval.TokenEstimator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/**
- * 规则上下文压缩器单测（add-context-compression-and-enrichment 任务 2.1/2.4）：
- * 未超预算逐字保留、超预算压缩到预算内、承重句/首末句保留、编号完整性、去连续重复、 正文内行首编号不破坏解析、编号保底下限。
- */
+/** 规则上下文压缩器单测：未超预算逐字保留、超预算压缩到预算内、承重句/首末句保留、编号完整性、去连续重复、正文内行首编号不破坏解析及保底下限。 */
 class RuleContextCompressorTest {
 
   private final RuleContextCompressor compressor = new RuleContextCompressor();
 
-  /** 任务 2.4：未超预算不压缩，原文逐字保留（同引用返回同一内容）。 */
+  /** 未超预算不压缩，原文逐字保留（同引用返回同一内容）。 */
   @Test
   @DisplayName("未超预算：原文逐字返回")
   void withinBudgetShouldReturnVerbatim() {

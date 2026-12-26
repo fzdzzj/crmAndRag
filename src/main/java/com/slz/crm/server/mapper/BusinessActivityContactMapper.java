@@ -20,12 +20,12 @@ public interface BusinessActivityContactMapper extends BaseMapper<BusinessActivi
 
   void deleteByActivityId(@Param("activityId") Long activityId);
 
-  /** 查询某商业活动关联的全部联系人 ID（add-customer-public-sea-pool 任务 3.2，跟进活跃度联动）。 */
+  /** 查询某商业活动关联的全部联系人 ID。 */
   @Select("select contact_id from business_activity_contact where activity_id = #{activityId}")
   Set<Long> selectContactIdsByActivity(@Param("activityId") Long activityId);
 
   /**
-   * 一次 IN 查询某商业活动已存在的联系人关联（A-8 集合化：替代逐个 exists 的 check-then-act 循环）
+   * 一次 IN 查询某商业活动已存在的联系人关联。
    *
    * @param activityId 商业活动ID
    * @param contactIds 待判定的联系人ID集合（可为请求内重复 id，去重由调用方负责）

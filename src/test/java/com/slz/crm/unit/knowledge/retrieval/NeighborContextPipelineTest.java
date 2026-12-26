@@ -34,10 +34,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.ObjectProvider;
 
-/**
- * 邻居增强管线级单测（add-context-compression-and-enrichment 任务 1.1/1.2）： 邻居内容进入上下文，但 sources
- * 引用仍严格等于命中块——引用不被邻居污染。
- */
+/** 邻居增强管线级单测：邻居内容进入上下文，但 sources 引用仍严格等于命中块，不被邻居污染。 */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class NeighborContextPipelineTest {

@@ -23,13 +23,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * 真跑基准的基线写盘口径单测（TASK-19 E2）：纯 JVM、零外发、零模型调用，日常 {@code mvn test} 与 CI 阶段 1 真跑。
+ * 真跑基准的基线写盘口径单测：纯 JVM、零外发、零模型调用，日常 {@code mvn test} 与 CI 阶段 1 真跑。
  *
  * <p><b>钉住什么</b>：{@link RagRealRetrievalBenchmarkIT#writeBaselineReport} 必须是<b>合并写</b>——只覆盖本 IT 拥有的
- * 顶层键，其余顶层段（{@link RagQualityRegressionTest} 独占的 {@code fixtureRegression}、以及任何本测试现编的陌生键）逐字保留。 旧实现
- * {@code Files.writeString(outPath, report)} 整文件重写，会在一次真跑后把 {@code fixtureRegression} 抹掉， 随后的日常
- * {@code mvn test} 就因基线缺段而红（TASK-17 handoff §4 实锤的交互）。这条链只有真跑 IT 才会踩到，而真跑 IT 默认恒跳，
- * 所以锁测必须落在不依赖外发的单测里，直接喂假报告驱动同一条写盘代码路径。
+ * 顶层键，其余顶层段（{@link RagQualityRegressionTest} 独占的 {@code fixtureRegression} 及其他外部段落）逐字保留。若整文件重写
+ * 会在一次真跑后抹掉 {@code fixtureRegression} 导致日常单测失败，因此用本地桩驱动同一写盘路径锁定该行为。
  *
  * <p><b>不锁什么</b>：指标怎么算（{@code RagQualityEvaluator}）、{@code fixtureRegression} 段内容对不对（{@code
  * RagQualityRegressionTest} 自己的锁测）。

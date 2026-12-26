@@ -2,11 +2,7 @@ package com.slz.crm.server.service.impl;
 
 import java.time.LocalDateTime;
 
-/**
- * 协助列表用的业务记录摘要值对象（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl 的内部类）。
- *
- * <p>只承载「标题 / 内容 / 时间 + 商机公司联系人索引」七个不可变字段，采集方与回填方共用。
- */
+/** 协助列表用的不可变业务记录摘要值对象。 */
 class AssistRecordBrief {
 
   final String title;

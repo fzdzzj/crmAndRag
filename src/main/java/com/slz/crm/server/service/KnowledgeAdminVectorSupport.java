@@ -13,10 +13,7 @@ import com.slz.crm.server.ai.port.KnowledgeRetrievalPort;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 
-/**
- * 管理端真向量检索协作类（拆自 {@link KnowledgeAdminService} 以守 PMD NcssCount）：动态开关读取、配额获取与
- * 真向量候选检索。无共享可变状态，可安全并发调用。
- */
+/** 管理端真向量检索协作类（无共享可变状态）：负责动态开关读取、配额获取与真向量候选检索。 */
 @Slf4j
 final class KnowledgeAdminVectorSupport {
 

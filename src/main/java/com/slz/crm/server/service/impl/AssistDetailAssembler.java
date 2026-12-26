@@ -21,14 +21,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * 协助详情与受控来源详情装配（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>归属主类入口：{@code getDetail} / {@code getRelatedApproval} / {@code getRelatedActivity} / {@code
- * getRelatedTask}。只读装配，不写库、不带事务注解、不新开事务。
- *
- * <p>终态详情绝不通过实时业务回填：待协助回填实时摘要，终态只在冻结 JSON 上补短期下载链接。
- */
+/** 协助详情与受控来源详情装配（只读无事务）：待协助状态回填实时摘要，终态仅在冻结 JSON 上补充下载链接。 */
 class AssistDetailAssembler {
 
   private final SalesStageApprovalMapper salesStageApprovalMapper;

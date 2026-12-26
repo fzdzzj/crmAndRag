@@ -109,9 +109,7 @@ public class SalesOpportunityServiceImpl
   private void requireApprovedStageTransition(SalesOpportunityDTO dto) {
     SalesOpportunityEntity current = salesOpportunityMapper.selectById(dto.getId());
     int targetStage = dto.getStage();
-    // 需审批才强校验：库内现值存在、stage 发生跃迁、且按审批域既有口径（isValidStageTransition）
-    // 属合法正向流转（= 审批域定义的「需审批」）。商机不存在/阶段无值/非跃迁/非需审批流转
-    // 均交既有 update 行为兜底，本卡只补审批绕过阻断，不新增流转规则。
+    // 仅在商机发生正向合法阶段跃迁时强校验已通过的审批记录，其余边界交既有 update 逻辑兜底。
     boolean requiresApprovedRecord =
         current != null
             && current.getStage() != null
@@ -135,7 +133,7 @@ public class SalesOpportunityServiceImpl
   @Override
   @CacheEvict(value = "opportunityName", key = "#salesOpportunityDTO.id")
   public boolean update(SalesOpportunityDTO salesOpportunityDTO) {
-    // harden-oppo-stage-approval：阶段跃迁至需审批阶段时强校验已通过审批记录，杜绝绕过审批流直接跳阶段。
+    // 阶段跃迁至需审批阶段时强校验已通过审批记录，防止绕过审批流直接推进。
     requireApprovedStageTransition(salesOpportunityDTO);
 
     SalesOpportunityEntity salesOpportunityEntity = new SalesOpportunityEntity();
@@ -143,8 +141,7 @@ public class SalesOpportunityServiceImpl
     salesOpportunityEntity.setCreatorId(BaseUnit.getCurrentId());
     boolean updated = updateById(salesOpportunityEntity);
 
-    // add-sales-opportunity-semantic-retrieval 任务 2.2：更新成功提交后异步重嵌语义向量
-    // （回查完整实体防 DTO 部分字段丢键；afterCommit/无事务均异步派发，主线程零等待）
+    // 更新成功提交后异步重嵌语义向量（回查完整实体避免 DTO 缺字段）
     runSemanticSync("更新商机", () -> reingestSemanticById(salesOpportunityEntity.getId()));
 
     return updated;
@@ -161,18 +158,16 @@ public class SalesOpportunityServiceImpl
       throw new BaseException(ErrorCode.OPPORTUNITY_MUST_BE_CLOSED, msg);
     }
 
-    // fix-approval-attachment-cascade-dead-edge：阶段审批附件属于审批行，必须在级联物理删审批之前显式清理
-    // （附件表是多态表 and_id+model_name，级联机器不能裸列级联；canonical 删除含磁盘清理）。
+    // 阶段审批附件属多态表（and_id+model_name），须在级联物理删审批前显式连同磁盘文件一并清理。
     deleteStageApprovalAttachments(id);
 
-    // fix-backlog-batch3 任务 4.2：级联物理删商机还会带走其名下商业活动与联络任务，
-    // 这两类宿主的多态附件必须在级联前按 (and_id, model_name) 精确清理（同上：级联机器带不了 model_name 判别）
+    // 级联物理删前按 (and_id, model_name) 显式清理名下商业活动与联络任务的多态附件。
     childHostAttachmentCleaner.cleanBeforeOpportunityPhysicalDelete(List.of(id));
 
     foreignKeyDeleteUtil.deleteCascade(SalesOpportunityEntity.class, List.of(id), 0);
     boolean deleted = salesOpportunityMapper.logicalDeleteById(id);
 
-    // add-sales-opportunity-semantic-retrieval 任务 2.2：删除事务提交后异步失效向量（删除即失效）
+    // 删除后异步失效语义向量
     runSemanticSync(
         "删除商机",
         () -> SalesOpportunitySemanticHookSupport.deleteById(id, salesOpportunityIngestionService));
@@ -181,17 +176,7 @@ public class SalesOpportunityServiceImpl
   }
 
   /**
-   * 删除商机名下阶段审批的全部附件（fix-approval-attachment-cascade-dead-edge 任务 2.2）。
-   *
-   * <p><b>为什么必须显式补删</b>：{@code approval_attachment} 是多态附件表（{@code and_id} + {@code model_name}
-   * 判别），且无 {@code is_deleted} 列——删除语义是「DB 物理删 + 磁盘文件清理」。级联机器只能按单列外键递归，无法携带 {@code model_name}
-   * 判别条件（裸 {@code and_id} 级联会误删 {@code business_activity} 等其他模型同 id 的附件），也无法承载子删除的磁盘 IO， 故按 {@code
-   * (ModelName.APPROVAL_ATTACHMENT, approvalIds)} 精确收集后走 canonical {@link
-   * ApprovalAttachmentService#removeByIds}，与 {@code SalesStageApprovalController#deleteStage} 同型。
-   *
-   * <p><b>鉴权差异</b>：{@code deleteStage} 是「单条审批附件删除」的独立业务入口，须逐附件做 {@code canWriteAttachments}
-   * 判定；本方法是「商机删除」的级联清理，调用方（商机删除端点）已完成业务对象级删除权校验，级联过程不再逐附件鉴权， 否则同一事务内的清理会因附件上传人不同而部分失败。差异与理由见
-   * handoff。
+   * 删除商机名下阶段审批的全部多态附件（DB 物理删 + 磁盘清理）；调用方已完成商机级删除鉴权，此处不再逐附件重复鉴权以防局部失败。
    *
    * @param opportunityId 商机ID
    */

@@ -6,12 +6,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
-/**
- * 数据范围 SQL 条件拼装协作类（tighten-pmd-residual-325 任务 6.4 批C：拆自 {@link DataScopeServiceImpl}，行为等价）。
- *
- * <p>纯静态、零依赖：只把“归属字段 / 标签资源 / 显式共享”三个 OR 集合拼进 wrapper， 所有数据查询（下属、标签、共享）仍由主服务完成后以参数传入。两个 Wrapper 重载
- * （字符串列名 / Lambda）保持同一语义：部门归属 OR 标签资源 OR 显式共享，保证 DEPT 权限不收窄原有 TAGE/data_share 可见范围。
- */
+/** 数据范围 SQL 条件拼装协作类（纯静态、零依赖）：将归属字段、标签资源与显式共享以 OR 语义拼入查询条件，保证不收窄原有可见范围。 */
 final class DataScopeConditionComposer {
 
   private DataScopeConditionComposer() {}

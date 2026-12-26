@@ -85,7 +85,7 @@ final class CustomerContactSearchSupport {
     }
   }
 
-  /** 非空白时按列模糊过滤（拆自 applyContactSearchFilters，行为等价） */
+  /** 非空白时按列模糊过滤 */
   private static void likeIfNotBlank(
       LambdaQueryWrapper<CustomerContactEntity> queryWrapper,
       SFunction<CustomerContactEntity, ?> column,

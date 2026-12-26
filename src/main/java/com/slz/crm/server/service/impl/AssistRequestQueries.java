@@ -4,12 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.slz.crm.pojo.entity.AssistRequestEntity;
 import java.util.Collection;
 
-/**
- * 协助记录查询条件拼装（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>纯静态、零查询：这里只产出 {@link LambdaQueryWrapper}，执行一律由调用方（支持类经 {@link
- * AssistRequestStore}）负责。搬运期间条件字段与顺序一字未改。
- */
+/** 协助记录查询条件拼装（纯静态、零查询），只负责生成 {@link LambdaQueryWrapper}。 */
 final class AssistRequestQueries {
 
   private AssistRequestQueries() {}

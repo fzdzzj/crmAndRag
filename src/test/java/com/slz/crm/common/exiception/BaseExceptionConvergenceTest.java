@@ -17,18 +17,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * M-1 收敛门禁（fix-minor-debt-family 任务 1.1/1.2/1.5）。
- *
- * <p>背景：{@link BaseException#BaseException(String)} 单参构造器不写 {@code code} 字段，经 {@code
- * GlobalExceptionHandler} 降级后对客户端呈现为 {@code code=0}，错误码语义丢失。本测试在源码层把该构造器 在 {@code src/main}
- * 中的使用锁死为「零」，防止后续新代码再次把 code 写丢。
- *
- * <p>合法形态严格限定为「裸枚举常量」两种：{@code new BaseException(ErrorCode.X)} 与 {@code new
- * BaseException(ErrorCode.X, 原文案)}。{@code ErrorCode.X.getMessage()} 单参（本卡收敛前的 56 处形态）与 {@code new
- * BaseException()} 空参一律判违规——前者会让 {@code code} 再次丢失，后者连文案都没有；零豁免。
- *
- * <p>原待裁决 4 处（商业活动关联「已存在」）已于返场轮次按 Owner 拍板映射为 {@code PARAM_FORMAT_ERROR}(50002)，白名单随之清空，任何新增单
- * String 构造都会立刻红。
+ * {@link BaseException} 构造收敛门禁：锁定 {@code src/main} 禁止单 String 构造、{@code .getMessage()}
+ * 单参或空参构造，只允许传入裸 {@code ErrorCode} 枚举（可选自定义文案），避免丢失错误码。
  */
 @DisplayName("BaseException 单参构造器收敛门禁")
 class BaseExceptionConvergenceTest {
@@ -37,12 +27,7 @@ class BaseExceptionConvergenceTest {
   private static final Pattern ENUM_CONSTRUCTOR_ARGS =
       Pattern.compile("ErrorCode\\.[A-Z0-9_]+(\\s*,\\s*.+)?");
 
-  /**
-   * 构造点定位：{@code new} 与类名之间、类名与左括号之间都允许出现空白。
-   *
-   * <p>本卡加固点：旧实现用字面量 {@code indexOf("new BaseException(")} 定位，遇到 {@code new BaseException (}
-   * 这类「括号前多一个空格」的格式化形态会整体漏检（既不计数也不判违规），格式化工具回滚即可静默绕过门禁。
-   */
+  /** 构造点正则：允许 {@code new}、类名与左括号间存在空白，避免格式化差异绕过扫描。 */
   private static final Pattern CONSTRUCTOR_SITE = Pattern.compile("new\\s+BaseException\\s*\\(");
 
   @Test

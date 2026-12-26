@@ -69,39 +69,19 @@ import org.springframework.web.client.HttpClientErrorException;
 import reactor.core.publisher.Flux;
 
 /**
- * S0 闸门探针（near-dup-ingest-cooccurrence 任务组 B，failsafe IT，A 档真跑）： {@code
- * docs/rag-quality/near-dup-ingest-gate-probe-v1.json} 的<b>唯一写入口</b>。
- *
- * <p><b>测什么</b>：6 图（3 base + 3 个最差变体 {@code crop-12}/{@code crop-04}/{@code scale-070}）包成合成 PDF
- * 走<b>真实 ingest 路径</b>（{@code buildSlices}：VLM 描述 → 生产质量闸门 → 落盘 → 描述文本 embed + 视觉向量 embedImage），逐图落
- * {@code (assetKey, kind, vlmTokens, gatePass, failReason)} 与 {@code gatePassRate}。核心风险是 proposal
- * §3.2 的耦合： 闸门拒图连同图像向量一起丢——本探针把 {@code gatePassRate} 作为第一等输出，<b>不修这个顺序</b>（决策 D3）。
- *
- * <p><b>三模式</b>（与 {@code NearDupDisplacementEvidenceIT} 同款）：
- *
- * <ol>
- *   <li><b>未 opt-in</b>：整类 {@link Assumptions} 跳过、零外呼、不落文件；
- *   <li><b>opt-in + write</b>：全量真跑（真 VLM + 真 embedding），逐图证据冻结进锚；计量计数同时做「实测 == 派生」对账
- *       （embedImage/embed 恰等于过闸门图数，多出的计数即隐藏调用，直接红）；
- *   <li><b>opt-in 无 write（默认复跑）</b>：重新生成语料与合成 PDF、重过生产提取器（R0 复验），从锚冻结的逐图记录重算全部派生字段 （failReason /
- *       gatePassRate / gateVerdict / externalCalls），剔除顶层 runtime 块（活值投影）后与磁盘锚<b>逐字节比对</b>。全程不构造
- *       {@code ModelProvider}——复跑零外呼由结构保证。
- * </ol>
- *
- * <p><b>影子分类声明</b>：生产闸门 {@code VisionIngestSupport#passesQualityGate} 在 {@code src/main}（本卡只读）， 拒图的
- * VLM 输出被生产路径丢弃；本类在真调用点（provider 包装层）捕获输出做<b>影子分类</b>（同一阈值：紧凑长度 ≥40、 「（截图不清）」占汉字比
- * ≤0.4），写锚时逐图断言影子结论与生产闸门一致——分类只是诊断面，闸门判定以生产实现为准。
+ * S0 闸门探针（{@code docs/rag-quality/near-dup-ingest-gate-probe-v1.json} 的唯一写入口）：测试 6
+ * 张图走真实摄取路径的质量闸门通过率与影子分类一致性；未 opt-in 时跳过，无 write 属性时零外呼逐字节复算。
  */
 @DisplayName("S0 闸门探针：6 图真 ingest 逐图闸门证据（RAG_NEAR_DUP_INGEST_REAL 显式 opt-in）")
 class NearDupIngestGateProbeIT {
 
-  /** 真跑 opt-in 键（本卡门控变量名冻结）。 */
+  /** 真跑 opt-in 环境变量键。 */
   static final String OPT_IN_ENV = "RAG_NEAR_DUP_INGEST_REAL";
 
   /** 锚写入门控属性（冻结）。 */
   static final String WRITE_PROP = "near.dup.ingest.gate.write";
 
-  /** S0 锚落盘路径（写集内唯一 JSON 产物）。 */
+  /** S0 锚落盘路径。 */
   static final Path ANCHOR_PATH =
       Path.of("docs", "rag-quality", "near-dup-ingest-gate-probe-v1.json");
 

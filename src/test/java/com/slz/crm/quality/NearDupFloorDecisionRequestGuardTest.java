@@ -22,15 +22,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 档位决策请求守卫（query-relevance-truth G3 任务 3.2~3.4，判据 D1–D4，默认测试集内跑，只读）。
- *
- * <ul>
- *   <li><b>D1 引用可核</b>：文档引用的每个锚 SHA-256 由本守卫实算比对（防手抄）；三份口径锚路径存在且 {@code externalCalls=0}；
- *   <li><b>D2 数字可复算</b>：四张表的每个逐档数字必须能在对应锚里找到同值字段（pair 表 ↔ exchange 锚、融合表 ↔ fusion 锚、检索表 ↔ truth
- *       锚、候选表 ↔ 前两者），禁手写推导值；
- *   <li><b>D3 无越权措辞</b>：不得出现「已决定/已采用/建议上线」，只允许「候选 + 代价 + 待签收」；
- *   <li><b>D4 覆盖性</b>：三口径 + 「仍缺什么」+ 三候选与维持项 + 签收栏必须齐，MISSING 项必须显式声明状态。
- * </ul>
+ * {@code near-dup-floor-decision-request-v1.md} 文档守卫（只读）：实算校验引用锚
+ * SHA-256、逐档数字与上游锚一致性、禁止越权定论措辞及签收栏完整性。
  */
 class NearDupFloorDecisionRequestGuardTest {
 

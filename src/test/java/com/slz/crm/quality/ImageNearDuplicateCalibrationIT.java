@@ -39,34 +39,8 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.client.HttpClientErrorException;
 
 /**
- * 近重复三档定标真跑（calibrate-near-dup-bands 任务 3.1，failsafe IT，A 档真跑）：{@code
- * docs/rag-quality/image-threshold-calibration-v2.json} 的<b>唯一写入口</b>。
- *
- * <p><b>门控</b>：{@code RAG_VISION_EMBED_REAL=1} 且存在 {@code DASHSCOPE_API_KEY}（env 优先、回落仓库根 {@code
- * .env}，与 {@code ImageThresholdCalibrationIT} 同序）才执行；否则整类按 {@link Assumptions} 跳过、<b>不落任何文件</b>——默认
- * CI 与本地 {@code verify} 恒零外呼。
- *
- * <p><b>语料与口径</b>（跑之前固定，见 {@code openspec/changes/calibrate-near-dup-bands/proposal.md} §2）：
- *
- * <ol>
- *   <li><b>base</b>：三份已登记公有领域 PDF 经生产提取器各取前 8 / 4 / 12 张位图，按 SHA-256 全局去重（见 {@link
- *       NearDuplicateCorpus}）；
- *   <li><b>变体</b>：每个 base 五种确定性变换（{@code jpeg-q80} / {@code scale-085} / {@code scale-070} / {@code
- *       crop-04} / {@code crop-12}），只在内存里生成；栅格化<b>先铺白底再合成</b>（否则 alpha 源的透明区会合成成黑，五类变体坍缩成同图， 见
- *       {@code proposal.md} §9 缺陷 D1）；
- *   <li><b>退化剔除</b>：白底合成后唯一色数 ≤ 1 的 base 不进语料，登记进锚的 {@code corpus.excludedBases}（不静默保留、不静默丢弃）；
- *   <li><b>每图编码两次</b>（同字节再编码）：两次的余弦就是该图的「同图下限」观测，A 向量参与其它比较。因此外呼次数 = 图数 × 2。
- * </ol>
- *
- * <p><b>样本对三层</b>：{@code same-image}（每图一对 A/B，图数对）、{@code near-duplicate}（base ↔ 其变体，base × 5
- * 对）、{@code cross}（<b>仅 base 两两</b>，同出版物 = {@code same-class}、跨出版物 = {@code cross-class}）。
- *
- * <p><b>落盘纪律</b>：全部编码成功后<b>一次性</b>写锚；任一调用返回空向量或非限流失败即整体失败，<b>不落半成品锚</b>。判定树（F0–F5）由 {@link
- * NearDuplicateBandAnalyzer#judge} 按 proposal §4 的条件原文照判，<b>任何分支都不改常量</b>。
- *
- * <p><b>调用节奏（2026-10-23 实测补丁）</b>：端点有速率配额，2 QPS 连打会中途 {@code 429 Throttling.RateQuota}，故按 {@link
- * #PACE_MILLIS} 主动降速到约 0.9 QPS，并对 {@code 429} 做有界退避重试（{@link #THROTTLE_RETRIES} 次）；重试次数落进锚的 {@code
- * throttledRetries}。节奏与重试只影响墙钟时间，<b>不改变样本对、不改任何定标口径</b>。
+ * 近重复三档定标真跑（{@code docs/rag-quality/image-threshold-calibration-v2.json} 的唯一写入口）：按控速节奏（约 0.9
+ * QPS）编码三类样本对并交由 {@link NearDuplicateBandAnalyzer#judge} 判定；未 opt-in 时默认跳过。
  */
 @DisplayName("近重复三档定标真跑（RAG_VISION_EMBED_REAL 显式 opt-in）")
 class ImageNearDuplicateCalibrationIT {

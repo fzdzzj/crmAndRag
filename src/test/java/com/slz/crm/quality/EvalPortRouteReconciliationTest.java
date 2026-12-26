@@ -50,28 +50,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import reactor.core.publisher.Flux;
 
 /**
- * 检索端口口径对账（eval-port-route-reconciliation，卡 29，零外呼）。
- *
- * <p>回答储备 3 的前置问题：72 例基准套件的检索端口是不是「生产路」，其分数能不能当「文本路真分数分布」用。 判据 R0–R6 与决策 D1–D3 见 {@code
- * openspec/changes/eval-port-route-reconciliation/proposal.md}。
- *
- * <ul>
- *   <li><b>R0</b>：全程零外呼——唯一 ModelProvider 是本类确定性桩（streamChat/vision 即抛），不读 key、不跑 {@code
- *       RAG_BENCHMARK_REAL}；{@code src/main} 零 diff；
- *   <li><b>R1</b>：四条腿（装配/输入/稀疏/度量）与两个面（语料/归一化）逐条落六列表，每条挂 {@code 文件:行号}， 装配腿附运行时实证（工厂造的是生产 {@link
- *       KnowledgeRetrievalServiceImpl}）；
- *   <li><b>R2</b>：平移不变性实验——同一查询同一候选集跑三遍（原始 / 向量分整体 +100 / 整体 ×2）重跑<b>生产</b> {@link
- *       DefaultWeightedReranker}（public 构造器直构，D2），断言 rerankScore 不变（逐位或落实测 FP 噪声界）；
- *       并附单点抬高对照（只抬高一个候选 ⇒ 名次必升），证明测的是 min-max 归一而非恒等函数；
- *   <li><b>R4/R5</b>：verdict 三选一由腿表机械推导；「可支持 / 不可支持」结论清单逐条挂证据编号；
- *   <li><b>R6</b>：只判不改——既有断言、基线锚、套件用例数（72）零变动；结论锚 {@code
- *       docs/rag-quality/eval-port-route-v1.json}（纯 LF，写模式 {@code
- *       -Deval.port.route.anchor.write=true}， 默认逐字节复算）+ 同名 {@code .md}。
- * </ul>
- *
- * <p>D1 边界：只复用 {@code RagQualityRegressionTest.measure()} 的<b>装配读法</b>（语料 prepare → 套件改写 → 改写查询 →
- * 拆路 → 双路召回 → RRF），不调用其任何私有方法；语料向量化用本类独立实现的确定性词面向量（与套件伪向量同型、独立实现，锚内声明）—— 输入腿是替身这件事本身就是本卡结论，
- * 不反射进套件私有类。
+ * 检索端口口径对账（零外呼）：逐条核对基准测试装配/输入/稀疏/度量四条腿与生产路的偏差及平移不变性，并复算 {@code
+ * docs/rag-quality/eval-port-route-v1.json}（写模式开关 {@code -Deval.port.route.anchor.write=true}）。
  */
 @DisplayName("检索端口口径对账：四腿六面逐条 + 平移不变性实验 + verdict 机械推导（零外呼）")
 class EvalPortRouteReconciliationTest {

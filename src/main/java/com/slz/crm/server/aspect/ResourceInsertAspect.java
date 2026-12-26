@@ -40,7 +40,7 @@ public class ResourceInsertAspect {
   @AfterReturning(pointcut = "mapperInsertMethod()", returning = "result")
   @SuppressWarnings({
     "PMD.AvoidCatchingGenericException", // 标签绑定兜底：ORM/反射多源，失败不抛出影响正常业务
-    "PMD.OnlyOneReturn", // 7 处前置守卫各带独立日志语义，单出口化需深嵌套，损害可读性（tighten-pmd-residual-325 任务 6.3）
+    "PMD.OnlyOneReturn", // 7 处前置守卫各带独立日志语义，单出口化需深嵌套，损害可读性
   })
   public void afterInsert(JoinPoint joinPoint, Object result) {
     // 如果插入失败，直接返回

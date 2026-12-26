@@ -81,34 +81,11 @@ import org.springframework.web.client.HttpClientErrorException;
 import reactor.core.publisher.Flux;
 
 /**
- * 近重复位移证据 G1 真跑（near-dup-missing-evidence 任务组 1，failsafe IT，A 档真跑）： {@code
- * docs/rag-quality/near-dup-displacement-evidence-v1.json} 的<b>唯一写入口</b>。
+ * 近重复位移双路共现真跑验证（{@code docs/rag-quality/near-dup-displacement-evidence-v1.json} 的唯一写入口）：在同一 {@link
+ * KnowledgeRetrievalServiceImpl} 中同时装配文本与图片集合执行单次混合检索并落盘来源分差；未 opt-in 时跳过。
  *
- * <p><b>观测缺口是什么</b>：上一卡 {@code ProductionGrayRealRunIT} 的视觉路与文本路是两个独立检索服务（视觉路的文本集合为空）， 从未有一次调用同时产出
- * TEXT 与 IMAGE 候选——真实混合查询的「双路共现 + 分差」从未被观测。本 IT 把<b>同一个</b> {@link KnowledgeRetrievalServiceImpl}
- * 同时装上文本集合与图片集合，对每条真实查询<b>一次</b> {@code retrieve}（query 文本与 imageVector 同参）读 {@code sources()}，逐条落
- * {@code (sourceType, relevanceScore, chunkId)}——这正是被补的那个缺口本身， <b>严禁</b>用两次独立 retrieve 拼凑共现。
- *
- * <p><b>三模式（判据 tasks.md D1–D5，跑之前冻结）</b>：
- *
- * <ol>
- *   <li><b>未 opt-in</b>（默认 CI/verify）：整类 {@link Assumptions} 跳过、零外呼、不落文件；
- *   <li><b>opt-in + {@code -Dnear.dup.displacement.write=true}</b>：全量真跑（真 VLM 描述 + 真视觉/文本 embedding
- *       + 生产检索链）， 全部输入向量与文本存进锚的 {@code corpusMaterial}，写锚；
- *   <li><b>opt-in 无 write（默认复跑）</b>：从锚的 {@code corpusMaterial} 本地重建两集合，重放同一条生产检索链，重算全部判据字段
- *       逐值断言相等，再整体序列化与磁盘锚<b>逐字节比对</b>——零外呼（桩 provider 对 embedImage/vision 一律抛错自证）。
- *       为什么不让默认复跑再真跑一遍：VLM 描述与跨次编码不可保证逐字节确定（M2 的 1e-3 容差本身就排除跨次逐字节一致），
- *       「逐字节一致」唯一可辩护的实现就是把输入向量冻结在锚里、复跑只重放确定性的本地检索算术。
- * </ol>
- *
- * <p><b>模态判别（硬边界 6）</b>：只认 {@code sourceType=IMAGE}（+ {@code chunkId=IMAGE:{assetId}}）； {@code
- * route} 的取值域是 {@code vector|keyword|hybrid|ocr}，<b>不是</b>图文路由，判别函数 {@link #isImageSource} 禁止引用它
- * （守卫 {@code NearDupDisplacementEvidenceGuardTest} 读本类源码断言）。
- *
- * <p><b>文本集合构成（生产口径）</b>：图片切片的 VLM 描述块（与生产 {@code DocumentIngestionSupport#createVectorRecord} 同形，
- * 带 {@code sourceType=IMAGE}）+ PDF 正文逐页文本块（不带 image 元数据 → {@code sourceType=pdf}，即「非 IMAGE
- * 竞争者」的来源）。 逐页文本是测试侧 PDFBox 抽取（语料仍是既有 3 份真实 PDF，不下载新资产）；{@link #MAX_TEXT_CHUNKS_PER_DOCUMENT}
- * 是成本帽不是能力上限，落锚 {@code textComposition}。
+ * <p>执行模式：{@code -Dnear.dup.displacement.write=true} 时全量真跑并写入固定输入向量；默认复跑则从锚重建两集合，
+ * 零外呼重放本地检索链并逐字节校验。模态判别只认 {@code sourceType=IMAGE}，禁止引用文本路 {@code route}。
  */
 @DisplayName("近重复位移证据 G1：真实混合查询双路共现与分差（RAG_NEAR_DUP_DISPLACEMENT_REAL 显式 opt-in）")
 class NearDupDisplacementEvidenceIT {

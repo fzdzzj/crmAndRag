@@ -62,7 +62,7 @@ import org.springframework.mock.env.MockEnvironment;
 import reactor.core.publisher.Flux;
 
 /**
- * 真检索质量基准 runner（add-rag-quality-baseline 任务 3.1–3.3，failsafe IT）。
+ * 真检索质量基准 runner（failsafe IT，需显式 {@code RAG_BENCHMARK_REAL=1} opt-in）。
  *
  * <p><b>门控</b>：{@code RAG_BENCHMARK_REAL=1} 且存在 {@code DASHSCOPE_API_KEY}（env 或仓库根 .env）
  * 才执行；否则按假设跳过、构建不失败——默认 CI 与本地 verify 恒不发真实外网请求 （沿用 runbook §6 的"无 key 不炸"原则）。

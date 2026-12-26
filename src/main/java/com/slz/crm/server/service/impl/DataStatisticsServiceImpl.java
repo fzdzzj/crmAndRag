@@ -42,7 +42,7 @@ public class DataStatisticsServiceImpl implements DataStatisticsService {
   @Autowired private SalesOpportunityMapper salesOpportunityMapper;
 
   @Override
-  // TASK-001：缓存自 Controller 下沉；key 覆盖 DTO 全部影响结果的字段（dataType/timeRange/chartType/startTime/endTime）
+  // 缓存 key 覆盖 DTO 全部影响结果的字段（dataType/timeRange/chartType/startTime/endTime）
   @Cacheable(
       value = "chartDataCache",
       key =
@@ -275,7 +275,7 @@ public class DataStatisticsServiceImpl implements DataStatisticsService {
 
   @Override
   @Deprecated
-  // TASK-001：缓存自 Controller 下沉；key 覆盖 DTO 全部影响结果的字段（dataType/timeRange/chartType/startTime/endTime）
+  // 缓存 key 覆盖 DTO 全部影响结果的字段（dataType/timeRange/chartType/startTime/endTime）
   @Cacheable(
       value = "chartCache",
       key =

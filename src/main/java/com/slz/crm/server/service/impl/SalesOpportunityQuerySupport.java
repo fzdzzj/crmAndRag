@@ -15,10 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * 商机查询条件构建与 VO 批量装配支持类（tighten-pmd-residual-325 任务 6.3 拆自
- * SalesOpportunityServiceImpl，行为等价）。纯静态、无状态，mapper 与数据转换服务经参数传入。
- */
+/** 商机查询条件构建与 VO 批量装配支持类（无状态静态工具）。 */
 final class SalesOpportunityQuerySupport {
 
   private SalesOpportunityQuerySupport() {}
@@ -85,7 +82,7 @@ final class SalesOpportunityQuerySupport {
     return queryWrapper;
   }
 
-  /** 批量收集实体关联 ID 并查询名称映射后构建 VO 列表（拆自分页查询的重复块，行为等价）。 */
+  /** 批量收集实体关联 ID 并查询名称映射后构建 VO 列表。 */
   static List<SalesOpportunityVO> buildVoRecords(
       List<SalesOpportunityEntity> records, DataConvertService dataConvertService) {
     // 批量收集ID
@@ -120,7 +117,7 @@ final class SalesOpportunityQuerySupport {
   }
 
   /**
-   * 负责人/审批人/创建人名称模糊搜索（拆自 getQueryWrapper，行为等价）。
+   * 负责人/审批人/创建人名称模糊搜索。
    *
    * @param queryWrapper 查询构造器
    * @param queryDTO 查询条件DTO
@@ -154,7 +151,7 @@ final class SalesOpportunityQuerySupport {
   }
 
   /**
-   * ID 集合过滤：非空用 in，否则置 -1 保证查不到（拆自 getQueryWrapper，行为等价）。
+   * ID 集合过滤：非空用 in，否则置 -1 保证查不到。
    *
    * @param queryWrapper 查询构造器
    * @param ids 解析出的 ID 集合
@@ -172,7 +169,7 @@ final class SalesOpportunityQuerySupport {
   }
 
   /**
-   * 销售机会阶段过滤：合法阶段精确匹配，非法阶段置 -1（拆自 getQueryWrapper，行为等价）。
+   * 销售机会阶段过滤：合法阶段精确匹配，非法阶段置 -1。
    *
    * @param queryWrapper 查询构造器
    * @param stage 阶段值
@@ -189,7 +186,7 @@ final class SalesOpportunityQuerySupport {
   }
 
   /**
-   * 金额/创建时间/关闭日期范围过滤（拆自 getQueryWrapper，行为等价）。
+   * 金额/创建时间/关闭日期范围过滤。
    *
    * @param queryWrapper 查询构造器
    * @param queryDTO 查询条件DTO

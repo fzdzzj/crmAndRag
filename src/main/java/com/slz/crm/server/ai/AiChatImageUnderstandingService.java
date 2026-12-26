@@ -29,8 +29,8 @@ import org.springframework.util.MimeType;
  *
  * <p>L1 结果按 hash 持久化；L2 的 focusedSummary 按问题缓存。 图片理解不依赖 KB 开关，只有图片向量才由检索链路按 KB 开启懒生成。
  *
- * <p>multimodal-shared-space（任务 4.1）：图片向量改为真视觉 {@link ModelProvider#embedImage}（图→向量，落独立 image 集合），
- * 不再把理解文本拼串后走文本 embedding——查询侧因此是真 query-by-image 而不是"用描述文字找描述文字"。
+ * <p>图片向量走真视觉 {@link ModelProvider#embedImage}（图→向量，落独立 image 集合）， 不再将理解文本拼接后走文本
+ * embedding，使查询侧支持真正的以图搜图。
  */
 @Slf4j
 @Service
@@ -179,12 +179,11 @@ public class AiChatImageUnderstandingService {
   }
 
   /**
-   * 图片视觉向量（multimodal-shared-space 任务 4.1）：真视觉 image embedding——图片字节直接编码进视觉向量空间。
+   * 图片视觉向量：真视觉 image embedding，将图片字节直接编码进视觉向量空间。
    *
-   * <p>与升级前的区别：旧实现把 OCR/摘要/实体/问题拼成一段文本再走文本 {@code embed}（图→文→向量，语义已损失且与文本空间同维同袋）； 现在直接 {@link
-   * ModelProvider#embedImage}，向量落独立 image 集合，查询侧才是真正的 query-by-image。
+   * <p>直接调用 {@link ModelProvider#embedImage}，向量写入独立 image 集合，查询侧执行以图搜图而非文本描述拼接匹配。
    *
-   * <p>失败语义不变：视觉 embedding 不可用/端点失败 → 返回 null，下游降级为纯文本检索（不伪造向量）。
+   * <p>失败语义：视觉 embedding 不可用或端点失败时返回 null，下游降级为纯文本检索（不伪造向量）。
    */
   @SuppressWarnings("PMD.AvoidCatchingGenericException") // 视觉 embedding 外呼多源，失败降级为纯文本检索
   private float[] generateImageVector(AiChatImageEntity image, ModelProvider provider) {

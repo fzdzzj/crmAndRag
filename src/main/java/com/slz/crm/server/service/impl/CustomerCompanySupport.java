@@ -26,15 +26,12 @@ import java.util.Map;
 import java.util.Set;
 import org.springframework.beans.BeanUtils;
 
-/**
- * 客户公司的校验与 VO 装配支持类（tighten-pmd-residual-325 任务 6.3 拆自
- * CustomerCompanyServiceImpl，行为等价）。纯静态、无状态，mapper 与数据转换服务经参数传入。
- */
+/** 客户公司的校验与 VO 装配支持类（无状态静态工具）。 */
 final class CustomerCompanySupport {
 
   private CustomerCompanySupport() {}
 
-  /** 批量收集创建人/负责人 ID 并查询名称映射（合并原 4 处重复块，行为等价）。 */
+  /** 批量收集创建人/负责人 ID 并查询名称映射。 */
   static Map<Long, String> collectUserNameMap(
       Collection<CustomerCompanyEntity> entities, DataConvertService dataConvertService) {
     Set<Long> allUserIds = new HashSet<>();
@@ -180,7 +177,7 @@ final class CustomerCompanySupport {
   }
 
   /**
-   * 根据联系人信息获取其所属公司信息（拆自 getCompanyByCondition，行为等价）。
+   * 根据联系人信息获取其所属公司信息。
    *
    * @param id 联系人id
    * @param customerContactMapper 联系人 mapper
@@ -213,7 +210,7 @@ final class CustomerCompanySupport {
   }
 
   /**
-   * 公司详情：参数校验 + 读权限断言 + VO 装配 + 协助相关人标记（拆自 getCompanyDetail，行为等价）。
+   * 公司详情：校验参数与读权限后装配 VO 并标记协助相关人。
    *
    * @param id 公司 ID
    * @param lookup 主类 getById 查询
@@ -251,7 +248,7 @@ final class CustomerCompanySupport {
   }
 
   /**
-   * 实体列表 → 客户公司 Excel 字节流（拆自 excel()，行为等价）。
+   * 实体列表转客户公司 Excel 字节流。
    *
    * @param entities 未删除的公司实体
    * @param dataConvertService 数据转换服务
@@ -282,7 +279,7 @@ final class CustomerCompanySupport {
   }
 
   /**
-   * 合并客户：被合并客户失效 + 落合并日志（拆自 merge()，行为等价）。
+   * 合并客户：将目标客户置为已删除并记录合并日志。
    *
    * @param customerMergeDTO 合并请求
    * @param companyMapper 公司 mapper
@@ -309,11 +306,10 @@ final class CustomerCompanySupport {
   }
 
   /**
-   * 批量更新的实体装配：判重 + 校验 + 规范化（拆自 updateList 循环体，行为等价）。
+   * 批量更新实体装配：判重、校验并规范化字段。
    *
    * @param customerCompanyDTOList 更新请求列表
    * @param customerCompanyMapper 公司 mapper
-   * @param dataConvertService 数据转换服务（未使用，保留一致性签名）
    * @return 待更新实体列表
    */
   static List<CustomerCompanyEntity> buildUpdateEntities(
@@ -347,7 +343,7 @@ final class CustomerCompanySupport {
   }
 
   /**
-   * Excel 导入读取（拆自 list()，行为等价）。
+   * Excel 导入读取。
    *
    * @param inputStream 上传文件流
    * @param userMapper 用户 mapper
@@ -371,7 +367,7 @@ final class CustomerCompanySupport {
   record ImportResult(List<CustomerCompanyEntity> data, int rowCount) {}
 
   /**
-   * 按字段分组构建分组结果（拆自 groupByCustomerCompany，行为等价）。
+   * 按指定字段分组构建统计结果。
    *
    * @param entities 未删除的公司实体
    * @param field 分组字段（industry/customerType/ownerId）
@@ -403,7 +399,7 @@ final class CustomerCompanySupport {
   }
 
   /**
-   * 删除/恢复批量实体装配（拆自 deleteOrRecoverByIds 循环体，行为等价）。
+   * 删除或恢复批量实体装配。
    *
    * @param idList ID 列表
    * @param isRecover true=恢复，false=删除

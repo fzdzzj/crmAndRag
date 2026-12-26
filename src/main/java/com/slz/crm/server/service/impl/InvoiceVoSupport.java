@@ -13,7 +13,7 @@ import com.slz.crm.server.mapper.PaymentRecordMapper;
 import com.slz.crm.server.mapper.UserMapper;
 import org.springframework.beans.BeanUtils;
 
-/** 发票 VO 转换与查询范围条件支持类（tighten-pmd-residual-325 任务 6.3 自 InvoiceInfoServiceImpl 拆出，行为等价）。 */
+/** 发票 VO 转换与查询范围条件支持类。 */
 final class InvoiceVoSupport {
   private InvoiceVoSupport() {}
 

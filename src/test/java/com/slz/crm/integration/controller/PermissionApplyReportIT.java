@@ -19,11 +19,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 报表/统计端点权限 IT（apply-permission-matrix 任务 2.3，D2 拍板复用 501/502）。
- *
- * <p>Report 两端点挂 {@code REPORT_VIEW_REPORT(501)}、DataStatistics 按 501/502 挂（见报告 §4.2）。
- * 验证：已授权非超管角色正向 code=1；未授权角色反向 12002。禁止改共享 {@code init_data.sql}， 一律用例内 jdbcTemplate seeding +
- * {@link Transactional} 回滚隔离。
+ * 报表与统计端点权限集成测试：验证授权角色放行且未授权角色返回 12002；通过 {@code JdbcTemplate} 造数并依赖事务回滚隔离，不改共享 {@code
+ * init_data.sql}。
  */
 @AutoConfigureMockMvc
 @Transactional

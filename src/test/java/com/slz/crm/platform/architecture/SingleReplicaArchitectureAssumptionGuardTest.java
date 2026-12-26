@@ -11,15 +11,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * 单副本架构假设静态守卫（卡 P-d 引入，harden-single-replica-contract 扩容）：纯 JVM 文本/源码扫描（无 Docker
- * 无外网），固化"本系统按单副本单体设计" 的架构假设（L-11）。
- *
- * <p>五道闸：① 两份 application*.yml 必须显式声明 {@code platform.architecture.single-replica: true}
- * （配置即文档，删声明即红）；② {@code ProductionConfigurationGuard} 源码必须保留对 single-replica 的
- * 启动期校验与失败文案（防守卫被静默摘除）；③ 关键单机组件登记表（8 大组件）——组件源码必须仍含进程内状态标记， 换成分布式实现（如 Redis
- * 共享状态）即红，强制重新定夺架构假设；单机假设声明文本登记在本守卫登记表内； ④ 6 大 {@code @Scheduled} 定时任务类源码必须保留单副本/单机无锁调度假设声明；⑤
- * deploy/docker-compose.yml 必须显式锁定 {@code mode: replicated} + {@code replicas: 1} 且注入
- * PLATFORM_ARCHITECTURE_SINGLE_REPLICA， .env.example 必须保留同名变量声明（编排与环境契约，放开即红）。
+ * 单副本架构假设静态守卫：校验两份 {@code application*.yml}、{@code
+ * ProductionConfigurationGuard}、核心单机组件、{@code @Scheduled} 定时任务声明及 {@code deploy/docker-compose.yml}
+ * / {@code .env.example} 中的单副本约束未被静默移除。
  */
 class SingleReplicaArchitectureAssumptionGuardTest {
 
@@ -35,11 +29,7 @@ class SingleReplicaArchitectureAssumptionGuardTest {
 
   private static final Path ENV_EXAMPLE = Paths.get(".env.example");
 
-  /**
-   * 关键单机组件登记表（harden-single-replica-contract 扩至全量 8 大组件）：组件源文件 → 进程内状态标记 +
-   * 单机假设声明。改组件实现使标记消失、或搬迁/改名文件， 都必须先修订本登记表并经 owner 拍板（同 AsyncExecutorGovernanceGuardTest 的
-   * ALLOWLIST 纪律）。
-   */
+  /** 关键单机组件登记表：组件源码若改为跨实例共享实现使标记消失，须先重审单副本假设并同步更新本表。 */
   private static final List<SingleMachineComponent> SINGLE_MACHINE_COMPONENTS =
       List.of(
           new SingleMachineComponent(
@@ -75,10 +65,7 @@ class SingleReplicaArchitectureAssumptionGuardTest {
               "Caffeine",
               "单副本假设：登出 Token 黑名单在本地 Caffeine，无跨实例共享；多副本下已登出 Token 在其他副本仍然有效"));
 
-  /**
-   * 6 大 @Scheduled 定时任务类登记表（harden-single-replica-contract 任务 2.2）：全部无分布式锁单机触发，
-   * 类源码必须保留登记表内的单副本调度假设声明（按空白归一化比对，容忍 Javadoc 换行重排）。
-   */
+  /** {@code @Scheduled} 定时任务类登记表：类源码必须保留对应的单副本调度假设声明。 */
   private static final List<ScheduledTaskComponent> SCHEDULED_TASK_COMPONENTS =
       List.of(
           new ScheduledTaskComponent(

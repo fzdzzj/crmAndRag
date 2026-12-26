@@ -27,18 +27,17 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 /**
- * LLM 上下文压缩器（方案10可选档，add-context-compression-and-enrichment 任务 2.2/2.3）。
+ * LLM 上下文压缩器。
  *
- * <p>启用：DynamicConfig {@code rag.context.compressor.mode = rule | llm}（默认 rule）。 对超预算上下文做一次要点化压缩——经
- * {@code ModelProvider} + 中立 {@code ModelCallOptions} 调用（未超预算不触发 LLM，零额外开销）。
+ * <p>启用：DynamicConfig {@code rag.context.compressor.mode = rule | llm}（默认 rule）。对超预算上下文做要点化压缩， 经
+ * {@code ModelProvider} + {@code ModelCallOptions} 调用（未超预算不触发 LLM，零额外开销）。
  *
- * <p>回退语义（任务 2.2 三条路径，全部回退规则压缩链、不向调用方抛错）： 调用失败（异常）/ 输出为空或编号不完整或仍超预算 / 等待超时 （{@code
- * rag.context.compressor.llm.timeout-ms}，默认 3000）；池饱和（abort 拒绝）同走此路。 已放弃的调用（超时/中断/失败）会对其 future 发起
- * cancel——发起取消不等于已终止远程请求：CompletableFuture 的取消不中断执行线程，能否停止取决于 Provider 客户端实现。
+ * <p>回退语义（以下情况均回退规则压缩链、不向调用方抛错）：调用异常、输出为空或编号不完整或仍超预算、等待超时（{@code
+ * rag.context.compressor.llm.timeout-ms}，默认 3000）或线程池饱和拒绝。超时/失败后对 future 发起
+ * cancel（仅取消调度等待，未必中断底层执行线程）。
  *
- * <p>计量（任务 2.3，补盲点）：压缩调用的 token 消耗挂 {@link TokenUsageRecorder}—— 成功按 usage 记 success=true；失败/超时记
- * success=false（契约约定失败调用也要计量）。 计量类型用 {@link TokenUsageType#SUMMARY}：压缩属要点化摘要类旁路调用， {@code
- * TokenUsageType} 为冻结契约无压缩枚举值，不为其解冻，语义最近者为 SUMMARY。
+ * <p>计量：压缩调用通过 {@link TokenUsageRecorder} 上报，成功记 usage 与 success=true，失败/超时记 success=false；
+ * 类型复用语义最近的 {@link TokenUsageType#SUMMARY}（冻结枚举无独立压缩类型）。
  */
 @Service
 public class LlmContextCompressor implements Compressor {

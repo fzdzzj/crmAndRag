@@ -8,26 +8,8 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * 近重复「交换率」离线重定价器（evidence-to-operations G1，任务 1.1.1~1.1.5）：把上一卡混在同一个分母里的负样本
- * 泄漏拆成<b>有害的一半</b>（same-class，同文档不同图被降权，假设 A1/A2）与<b>无害的一半</b>（cross-class，跨出版物 噪声被降权，假设 A3），对 200
- * 点 floor 网格逐点给出可拍板的价目表。
- *
- * <p><b>判据口径（proposal §1.2 E1–E6，跑前写死、跑后禁改）</b>：
- *
- * <ul>
- *   <li><b>E1</b>：逐 floor 计算 {@code R(f)}（同源保留率，同上一卡 M1 口径）/ {@code S_same(f)}（same-class 对中 {@code
- *       cosine ∈ [f, 0.9944)} 的数量 ÷ 100，有害量上界）/ {@code C_cross(f)}（cross-class 同区间数量 ÷ 176）；
- *   <li><b>E2</b>：逐点恒等式 {@code kept(S_same) + kept(C_cross) + dropped = 276}；且 {@code R(f)}
- *       与上一卡锚逐点相等 （跨锚比对在 {@code NearDuplicateExchangeRateDecisionTest} 里做，本类只保证同口径复算）；
- *   <li><b>E3</b>：免费档 = 网格上存在 {@code f* < 0.9887} 使 {@code R(f*) > R(0.9887)} 且 {@code S_same(f*) ≤
- *       S_same(0.9887)}，取 {@code R} 最大者为推荐档（并列取最高 floor）；<b>f* 的域 = 200 点网格</b>（与 E5 同域，
- *       网格外的连续阈值不在本卡量纲内）；
- *   <li><b>E4</b>：无免费档时逐档给出 {@code ΔR / ΔS_same} 与「这一档多压掉的同文档图数」（相对基线 0.9887）；
- *   <li><b>E5</b>：200 点全网格逐点入锚；
- *   <li><b>E6</b>：结论三选一（见 {@link #verdict}），禁造第四种。
- * </ul>
- *
- * <p><b>零外呼</b>：整类只有算术与内存容器，无 I/O、无网络、无环境变量。
+ * 近重复交换率离线分析器（零外呼纯计算）：将负样本泄漏拆分为 {@code same-class}（有害）与 {@code cross-class}（跨出版物），在 200 点 floor
+ * 网格上计算 {@code R(f)}、{@code S_same(f)} 与 {@code C_cross(f)}。
  */
 final class NearDuplicateExchangeRateAnalyzer {
 
@@ -37,10 +19,10 @@ final class NearDuplicateExchangeRateAnalyzer {
   /** 基线档 = 定标锚异图上限 0.9887（历史测档；生产准入下限已下探至 0.982，本类不跟随，字面量冻结）。 */
   static final double BASELINE_FLOOR = 0.9887D;
 
-  /** E5 网格下界（含），与上一卡 M1 同源。 */
+  /** 网格下界（含）。 */
   static final double GRID_START = 0.90D;
 
-  /** E5 网格步长。 */
+  /** 网格步长。 */
   static final double GRID_STEP = 0.0005D;
 
   /** E5 网格点数。 */

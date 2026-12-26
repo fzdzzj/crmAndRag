@@ -10,10 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import org.springframework.beans.BeanUtils;
 
-/**
- * 合同 VO 组装支持类（tighten-pmd-residual-325 任务 6.3 自 ContractServiceImpl 拆出，行为等价）。 批量收集用户/公司/商机 ID
- * 并一次换名， 供分页查询与全量查询两条路径共用。
- */
+/** 合同 VO 组装支持类：批量收集用户/公司/商机 ID 并一次换名，供分页与全量查询共用。 */
 final class ContractVoAssembler {
   private ContractVoAssembler() {}
 

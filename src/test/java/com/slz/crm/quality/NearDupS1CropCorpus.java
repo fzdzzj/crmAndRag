@@ -17,25 +17,12 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 
 /**
- * 卡 32 腿 A 语料构造器（near-dup-band-entry-and-tier-fill，零外呼）。
- *
- * <p><b>与既有冻结类的关系</b>：只读复用 {@link NearDuplicateCorpus#generate()} 的 base 序与 {@link NearDupS1Corpus}
- * 的查询形态推导（{@link NearDupS1Corpus#formOf}），<b>不修改任何一个</b>——两者的变体清单与顺序均被冻结锚 replay 引用（proposal
- * R1「新语料必须另立类」）。本类另立三种<b>纯几何</b>变体：四周边距 {@code crop-02}/{@code crop-04}/{@code crop-06}（D1：卡 31
- * 已证质量型 jpeg-95/jpeg-85/scale-95 全落 SAME_IMAGE（cos ≥ 0.997653），再花质量型即重复劳动； 全仓唯一实测带内证据是 S0 探针的
- * {@code crop-04} cos=0.9934 ∈ [0.982, 0.9944)）。裁切语义与 {@code NearDuplicateCorpus#crop} 同款（四边等比
- * inset、 TYPE_INT_RGB、白底合成），边距参数类内写死（D2：先钉死后测分，看到分数后不得回改重跑）。
- *
- * <p><b>规则全部跑前冻结</b>（proposal R1）：base 取 {@code nist-sp800-101r1} 生成序前 2 个「短边 ≥64px
- * 且非纯色/低色数」者（选择口径与 卡 31 {@code NearDupS1Corpus} 完全同序 ⇒ 同两个
- * base）；裁切后短边用<b>本地像素断言</b>（不花调用），不足时按「更小边距」梯子换参数重造 （只许少切不许多切，0.01 封底），梯子走完仍不足即抛（停手上报，不许弃图凑数）；查询按「2
- * base × 3 形态」机械推导（复用卡 31 冻结形态规则）， 文本取自 base 所在页的 PDFBox 提取文本（零外呼），图像分量 = base 位图。
- *
- * <p><b>确定性</b>：无随机源、无时间戳；裁切为确定性子区复制，同一输入两次生成字节相等（守卫断言）。
+ * 几何裁切近重复语料构造器（零外呼）：基于 {@link NearDuplicateCorpus} 与 {@link NearDupS1Corpus} 规则生成 {@code
+ * crop-02}/{@code crop-04}/{@code crop-06} 确定性白底合成位图，用于带内入口验证。
  */
 final class NearDupS1CropCorpus {
 
-  /** base 来源出版物键（R1 冻结：与卡 31 同源，不下载新资产）。 */
+  /** base 来源出版物键（不新增下载资产）。 */
   static final String DOC_KEY = "nist-sp800-101r1";
 
   /** 生产提取器最短边下限（PdfImageExtractor.MIN_EDGE_PX 同值；本地像素断言用）。 */

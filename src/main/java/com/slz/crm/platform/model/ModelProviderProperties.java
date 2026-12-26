@@ -35,7 +35,7 @@ public class ModelProviderProperties {
   private String embeddingModel = "text-embedding-v3";
 
   /**
-   * 视觉 embedding 模型（multimodal-shared-space：文本-图像联合 embedding，图→向量）。
+   * 视觉 embedding 模型（文本-图像联合 embedding，图→向量）。
    *
    * <p>与 {@link #embeddingModel} 独立：默认 {@code multimodal-embedding-v1}（DashScope 原生联合 embedding
    * 端点，输出 1024 维）。 该模型只被 {@link ModelProvider#embedImage} 使用，文本路完全不受影响。

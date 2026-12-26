@@ -14,15 +14,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
-/**
- * SSE 契约测试（task18：关键 API 契约固化）。
- *
- * <p>把助手 SSE 的<b>事件名 wire 值</b>与<b>每个事件的 payload 字段集</b>钉死，任何增删改名都会在此失败—— 这是前后端唯一对接面，漂移即破坏兼容。依据
- * {@link SseEventName} 枚举 Javadoc 与 contracts-frozen.md §4/§5。
- *
- * <p>纯单元测试：直接驱动 {@link AiChatSseEventWriter} 的 payload 构造，不起 Spring 上下文、不依赖外部服务， 本地与 CI 均可跑。usage 传
- * null 走 0 默认（契约关注字段名而非数值，数值路径由 C 的助手测试覆盖）。
- */
+/** SSE 契约测试：锁定助手 SSE 事件名与各事件 payload 字段集，确保前后端契约不发生未授权漂移。 */
 class SseContractTest {
 
   private final AiChatSseEventWriter writer = new AiChatSseEventWriter();

@@ -45,11 +45,10 @@ public class PermissionsInterceptor implements HandlerInterceptor {
     return result;
   }
 
-  /** 已建立用户上下文的请求：状态闸 + 权限闸（D3 语义不变，行为等价于原内联实现）。 */
+  /** 已建立用户上下文的请求：依次执行用户状态闸与接口权限闸。 */
   private boolean authorize(HandlerMethod handlerMethod) {
     boolean result;
-    // 登录等未携带 token 的请求（JWTInterceptor 对 /login 提前放行）尚未建立用户上下文，
-    // 无用户可校验，交给处理器自身；状态闸与权限闸仍覆盖所有已建立上下文的请求（D3 语义不变）
+    // 未携带 token 的放行请求尚未建立用户上下文，交由处理器自身处理
     RoleAO currentRole = BaseUnit.getCurrentRole();
     if (currentRole == null) {
       result = true;
@@ -64,8 +63,7 @@ public class PermissionsInterceptor implements HandlerInterceptor {
         roleAO.setDeptId(user.getDeptId());
       }
 
-      // apply-permission-matrix 任务 4.1，D3 拍板纳入：用户状态检查前置于 @RequirePermission 判空之前——
-      // 任何登录请求（含零注解端点）先过状态闸，杜绝冻结(roleId=0)/离职(roleId=2)用户绕过鉴权访问业务功能。
+      // 用户状态检查必须先于 @RequirePermission 判空，防止冻结/离职用户访问无注解接口。
       checkUserStatus(user);
 
       result = checkPermission(handlerMethod, user, roleAO);
@@ -73,7 +71,7 @@ public class PermissionsInterceptor implements HandlerInterceptor {
     return result;
   }
 
-  /** 状态闸：冻结/离职/异常状态直接抛错，阻断请求（D3 语义）。 */
+  /** 状态闸：冻结、离职或非正常状态直接抛错阻断请求。 */
   private void checkUserStatus(UserVO user) {
     if (user.getStatus() != 1) {
       if (user.getRoleId() == 0) {

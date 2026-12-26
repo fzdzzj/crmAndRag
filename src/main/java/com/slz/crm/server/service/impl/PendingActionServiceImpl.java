@@ -182,15 +182,14 @@ public class PendingActionServiceImpl
   }
 
   /**
-   * 执行待确认操作主体：权限校验、状态与过期校验、CAS 抢占、策略分发执行（拆自 confirm，行为等价）。
+   * 执行待确认操作主体：完成权限、状态与过期校验后通过 CAS 抢占并分发执行。
    *
    * @param entity 待确认动作实体
    * @param pendingId 待确认动作 ID
    * @param userId 当前用户 ID
    * @return 确认结果
    */
-  /** 执行器为外部 AI 动作实现，失败形态不可枚举；须吞任意异常统一落失败标记后按业务异常上抛（tighten-pmd-residual-325 任务 6.3） */
-  @SuppressWarnings("PMD.AvoidCatchingGenericException")
+  @SuppressWarnings("PMD.AvoidCatchingGenericException") // 外部动作执行失败形态不可枚举，需统一落失败标记后上抛业务异常
   private AiConfirmResultVO executePendingAction(
       AiPendingActionEntity entity, String pendingId, Long userId) {
     // 运行时权限校验（按 actionType 映射）

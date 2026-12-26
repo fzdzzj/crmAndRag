@@ -11,22 +11,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 视觉向量落库（multimodal-shared-space 任务 3.1，真视觉路）。
- *
- * <p>为什么要有独立的一步：视觉向量在解析阶段就拿到了（{@link PdfImageSliceIngestService} 逐图 {@code embedImage}），但写 image
- * 集合还需要两个解析阶段不存在的标识——文档 {@code documentId} 与描述切片行主键 {@code chunkId}。两者在 chunk 写库后才可得， 故本类在 chunk
- * 落库之后，把暂存表里的视觉向量按 storageKey 回填到对应切片行上：
- *
- * <ul>
- *   <li>{@code documentId} = 切片行所属文档（与文本向量同口径，删除/重建按文档清理）；
- *   <li>{@code chunkId} = 描述切片行主键（与文本向量同一 chunkId，引用回查与图文融合键一致——视觉命中与文本命中指向同一物理切片时 {@code
- *       fusionKey} 相同，不同切片永不撞键）。
- * </ul>
- *
- * <p>payload 口径复用 {@link DocumentIngestionSupport#createVectorRecord} 的单一实现：视觉命中的 {@code
- * SourceReference} 与文本命中逐字段一致（含 {@code sourceType=IMAGE} 与资产键），引用十字段口径零改动。
- *
- * <p>失败语义：整批写入失败只 WARN（描述切片与文本检索不受影响，视觉路退化为空），暂存表无论如何都清空。
+ * 视觉向量落库：待 chunk 落库取得 {@code documentId} 与 {@code chunkId} 后，回填暂存的视觉向量至独立 image 集合以对齐图文融合键；失败只记
+ * WARN 不阻断文本入库。
  */
 public final class ImageVectorFlushSupport {
 

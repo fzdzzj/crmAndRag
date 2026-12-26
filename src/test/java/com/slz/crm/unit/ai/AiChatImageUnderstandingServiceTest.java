@@ -96,7 +96,7 @@ class AiChatImageUnderstandingServiceTest {
     var context = service.understand(image, "发票金额是多少", true).orElseThrow();
 
     assertThat(context.imageVector()).containsExactly(0.1F, 0.2F);
-    // multimodal-shared-space 任务 4.1：真视觉——图片字节直接入视觉 embedding，不再文本拼接 + 文本 embed
+    // 图片字节直接进入视觉 embedding，不经过文本拼接与文本 embed
     ArgumentCaptor<byte[]> imageBytesCaptor = ArgumentCaptor.forClass(byte[].class);
     verify(modelProvider).embedImage(imageBytesCaptor.capture(), any());
     assertThat(imageBytesCaptor.getValue()).isEqualTo("image".getBytes());

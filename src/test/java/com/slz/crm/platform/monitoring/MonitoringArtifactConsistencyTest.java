@@ -28,16 +28,13 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.yaml.snakeyaml.Yaml;
 
 /**
- * 监控资产一致性门禁（TASK-16）：{@code deploy/prometheus/} 下消费端引用的每个指标名 / label 都必须等于 {@code
- * /actuator/prometheus} 的<b>实际</b>导出，否则告警永不触发、面板恒 No data。
+ * 监控资产一致性门禁：{@code deploy/prometheus/} 下消费端引用的每个指标名 / label 都必须等于 {@code /actuator/prometheus}
+ * 的<b>实际</b>导出，否则告警永不触发、面板恒 No data。
  *
  * <p>真相源是 {@code deploy/prometheus/expected-metric-names.txt}（由 {@link
- * PrometheusExportTruthCaptureTest} 真起上下文采集，不许手抄）。本类纯 JVM：不起 Spring Boot 上下文、不连 Docker、不访问外网，因此
- * surefire 日常跑必红必绿都可信。
+ * PrometheusExportTruthCaptureTest} 起上下文采集）。本类纯 JVM，不依赖 Docker 或外网，日常 surefire 必跑。
  *
- * <p>为什么不再靠 CI 里的 {@code grep}/{@code test -f}：旧门禁在被测文件里 grep 被测字符串（{@code grep
- * "async.task.rejected" PlatformAsyncConfig.java}），只要代码里还写着错名字，门禁就越绿——这是假绿， 也正是本次要修的 bug
- * 类型。断言只能落在"引用侧 vs 导出侧"，故登记在此。
+ * <p>不采用在被测源码内 grep 指标名的方式，避免源码写错名时出现假绿，因此统一断言“引用侧 vs 导出侧”。
  */
 class MonitoringArtifactConsistencyTest {
 

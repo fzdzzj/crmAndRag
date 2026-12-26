@@ -30,22 +30,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 卡 36 · near-dup-conditional-min-criterion（腿 A：把卡 35 撞死的「末位」判据改成条件化三分支；腿 B：0.90 的影响与重锚清单）。
- *
- * <p><b>零外呼</b>（R0）：输入是既有冻结锚（逐锚清单 16 张，其中 5 张另做上游 SHA 全校验）+ 生产纯函数 + 源码字面；不启动 Spring、不 instance
- * provider、不调任何模型、不设任何 {@code *_REAL}、不跑检索。
- *
- * <p><b>腿 A</b>：把 {@code r = wv·normVec + wb·normBm25} 按 bm25 分支的状态拆成互斥穷尽的三支（全 0 / 全 1 / 非退化），
- * 逐支给出「{@code r = 0} 的充要条件」，再按「所属分支 + 该分支条件」逐条复判卡 35 锚的 12 条被标记事件。分支判定只用 {@code normBm25}
- * 的整值全同判定（{@code max <= 0} / {@code max == min > 0} / 其余），不做数值拟合（D2）。
- *
- * <p><b>腿 B</b>：逐张核对 16 张既有锚「有没有把 {@code tier}/{@code band}/{@code bandSide} 分类结果写死」（给字段路径 +
- * 样例），并判「{@code NEAR_DUPLICATE_FLOOR} 降到 0.90 后是否自相矛盾」「能否零外呼重算（依据：是否冻了 cos 或向量）」。 反事实分类用本类显式的
- * {@code floor} 参数求值，内边界沿用生产的 {@code bandReferenceFloor + Δ/3} / {@code + 2Δ/3} 形式，并以生产 {@code
- * tierOf}/{@code bandOf} 为 oracle 逐行校验，不构成第二把尺子。**不改常量、不执行重建、不给倾向值**（D4/D5）。
- *
- * <p><b>写模式</b> {@code -Dnear.dup.conditional.min.write=true}；默认模式按本次全量重算<b>逐字节</b>比对（JSON 走树规范化并剔除
- * 顶层 {@code runtime}；md 走真字节）。
+ * 近重复降权条件化末位判据与阈值影响重算（零外呼）：按 BM25 退化三分支复判 {@code r=0} 充要条件，并盘点 16 份历史锚对阈值下调的依赖（写模式开关 {@code
+ * -Dnear.dup.conditional.min.write=true}）。
  */
 class NearDupConditionalMinCriterionTest {
 

@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 
 /**
- * multimodal-shared-space 任务 5.2：视觉 embedding **真跑** IT（A 档真跑判据，RAG_VISION_EMBED_REAL=1 显式 opt-in）。
+ * 视觉 embedding 真跑 IT（RAG_VISION_EMBED_REAL=1 显式 opt-in）。
  *
  * <p>验的是"真视觉"是否真的成立，而不只是接口能通：同一内容的图片向量互相高度相似，不同内容（内容图 vs 纯白图）的向量相似度显著更低—— 若视觉 embedding
  * 退化成"文本降维"或返回常量向量，第二项断言必红。
