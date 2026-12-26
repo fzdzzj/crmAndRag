@@ -1,10 +1,10 @@
 # 回归基线：由 scripts/check-test-baseline.sh --update 从一次真实运行写入，禁止手改。
-# source-revision=79da8443
-# measured-at=2026-12-25T18:06:29Z
+# source-revision=3ca69eb5
+# measured-at=2026-12-26T02:27:09Z
 # reports=默认口径（pom 默认 includes）内的报告文件数，tests=Tests run 合计，skipped=Skipped 合计（上限，不是下限）
 surefire.reports=376
-surefire.tests=2309
+surefire.tests=2314
 surefire.skipped=1
 failsafe.reports=53
-failsafe.tests=162
+failsafe.tests=163
 failsafe.skipped=18
