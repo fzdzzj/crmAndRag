@@ -75,48 +75,22 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.util.StringUtils;
 
 /**
- * 腿 A 带内入口几何扫描（near-dup-band-entry-and-tier-fill，failsafe IT，A 档真跑）：{@code
- * docs/rag-quality/near-dup-band-entry-v1.json} 的<b>唯一写入口</b>。
- *
- * <p><b>测什么</b>：卡 31 证质量型变形进不了降权档（jpeg-95/jpeg-85/scale-95 全落 SAME_IMAGE），S0 探针实测 {@code crop-04}
- * cos=0.9934 ∈ [0.982, 0.9944) 是全仓唯一带内入口。本 IT 用<b>纯几何</b>边距扫描（2%/4%/6% 裁切，{@link
- * NearDupS1CropCorpus}） 再撞一次带内，真走「合成 PDF → 生产提取 → VLM 描述 → 质量闸门 → 落盘 → 描述子块行 embed + 视觉向量
- * embedImage」，再以 A 跑（生产降权）/ B 跑（{@code mockStatic} 恒等替换）双跑同批查询向量，回答「撞上了降权搬不搬名次」；腿 B 的档位填充盘点与 0.90
- * 议题选项由 {@link NearDupTierFillAnalysisTest} 纯静态算子随锚一并落盘（零外呼）。
- *
- * <p><b>三模式</b>（与卡 31 同装置）：
- *
- * <ol>
- *   <li><b>未 opt-in</b>（默认 CI/verify）：整类 {@link Assumptions} 跳过、零外呼、不落文件；
- *   <li><b>opt-in + {@code -Dnear.dup.band.entry.write=true}</b>：全量真跑（目标 30 外呼，硬帽 36 由 provider
- *       触帽即抛）， <b>逐图 fail-fast</b>——顺序循环先跑第一张变体并校验完 R2 等式（提取=1 ∧ describe=1 ∧ 过闸=1 ∧ 切片≥1 ∧
- *       图像embed=1 ∧ 文本embed=实测子块行数）才继续下一张（第一笔钱花完就能判断参数有没有希望），不成立立即 abort 落锚；
- *   <li><b>opt-in 无 write（默认复跑）</b>：本地重建语料（确定性断言与锚冻结面逐字段一致）→ 从锚 corpusMaterial 重建两集合 →
- *       重放同一条生产检索链（A/B）→ 重算全部派生字段 → 剔除顶层 runtime 块后与磁盘锚<b>逐字节比对</b>——零外呼（桩 provider 结构保证）。
- * </ol>
- *
- * <p><b>板规 26 作为判据本体（R3）</b>：{@code verdict} 与 {@code downWeightedCount} 强制联动——{@code
- * downWeightedCount == 0} ⇒ 只能 {@code INCONCLUSIVE}（附 {@code missingEvidence =
- * NO-IN-BAND-CANDIDATE}），禁写「无位移」； {@code > 0} 且名次/集合有变化 ⇒ {@code RANK-CHANGE}（附逐事件 gap）；{@code > 0}
- * 且无变化 ⇒ {@code NO-RANK-CHANGE}（附 windowCheck 与不可外推声明）。
- *
- * <p><b>分母纪律（卡 27 COUNTER-SUPPRESSED）</b>：文本 embed 一律对账<b>实测子块行数</b>，禁「过闸图数×常数」推导量；图片切片行 {@code
- * rowIndex} 恒 {@code null}。装置件（TrackingProvider/StubEmbeddingProvider/StoredRecord 等）复用卡 31 {@link
- * NearDupIngestS1IT} 的冻结嵌套类，只读不改。
+ * 带内入口几何扫描（{@code docs/rag-quality/near-dup-band-entry-v1.json}
+ * 的唯一写入口）：使用纯几何边距裁切（2%/4%/6%）测试近重复降权对检索排序的影响，默认未 opt-in 时跳过，无 write 属性时零外呼逐字节复算。
  */
 @DisplayName("腿 A 带内入口几何扫描：裁切变体真 ingest + A/B 检索（RAG_NEAR_DUP_INGEST_REAL 显式 opt-in）")
 class NearDupBandEntryIT {
 
-  /** 真跑 opt-in 键（与卡 31 共用门控变量名，冻结）。 */
+  /** 真跑 opt-in 环境变量键。 */
   static final String OPT_IN_ENV = "RAG_NEAR_DUP_INGEST_REAL";
 
   /** 锚写入门控属性（冻结）。 */
   static final String WRITE_PROP = "near.dup.band.entry.write";
 
-  /** 本卡锚落盘路径（写集内唯一 JSON 产物）。 */
+  /** 锚文件落盘路径。 */
   static final Path ANCHOR_PATH = Path.of("docs", "rag-quality", "near-dup-band-entry-v1.json");
 
-  /** 腿 A 外呼硬帽（Owner 2026-10-26 授权 36；触帽即抛，不吞）。 */
+  /** 外呼硬上限（触帽即抛异常）。 */
   static final int BAND_CALL_CAP = 36;
 
   /** 腿 A 外呼目标（18 入库 + 12 查询；写锚模式对账用）。 */

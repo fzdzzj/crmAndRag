@@ -8,14 +8,12 @@ import com.slz.crm.server.mapper.RoleMapper;
 import com.slz.crm.server.mapper.UserMapper;
 import java.util.List;
 
-/**
- * 用户分页查询条件组装支持类（tighten-pmd-residual-325 任务 6.3 自 UserServiceImpl 拆出，行为等价）。 聚合基础字段过滤与创建人/角色名两路解析过滤。
- */
+/** 用户分页查询条件组装支持类，聚合基础字段与创建人/角色名解析过滤。 */
 final class UserQueryFilterSupport {
   private UserQueryFilterSupport() {}
 
   /**
-   * 组装用户分页查询条件（拆自 findPage，行为等价）。
+   * 组装用户分页查询条件。
    *
    * @param wp 查询构造器
    * @param dto 查询条件
@@ -62,7 +60,7 @@ final class UserQueryFilterSupport {
   }
 
   /**
-   * 按创建人姓名解析用户 ID 并过滤：未命中置创建人 ID 为 0（拆自 findPage，行为等价）。
+   * 按创建人姓名解析用户 ID 并过滤：未命中置创建人 ID 为 0。
    *
    * @param wp 查询构造器
    * @param creatorName 创建人姓名
@@ -89,7 +87,7 @@ final class UserQueryFilterSupport {
   }
 
   /**
-   * 按角色名解析角色 ID 并过滤：未命中置创建人 ID 为 0（拆自 findPage，行为等价）。
+   * 按角色名解析角色 ID 并过滤：未命中置创建人 ID 为 0。
    *
    * @param wp 查询构造器
    * @param roleName 角色名

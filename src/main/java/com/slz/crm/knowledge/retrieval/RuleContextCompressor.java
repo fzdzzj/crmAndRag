@@ -9,7 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * 确定性规则上下文压缩器（方案10默认实现，add-context-compression-and-enrichment 任务 2.1）。
+ * 确定性规则上下文压缩器（默认实现）。
  *
  * <p>无模型调用、行为可复现，三步压缩：
  *

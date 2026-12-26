@@ -7,11 +7,7 @@ import java.util.Collections;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 
-/**
- * 标签/共享资源查询协作类（tighten-pmd-residual-325 任务 6.4 批C：拆自 {@link DataScopeServiceImpl}，行为等价）。
- *
- * <p>职责：角色标签绑定资源与用户/角色显式共享资源的查询。无可变共享状态。
- */
+/** 标签与显式共享资源查询协作类，无可变共享状态。 */
 @Slf4j
 class DataScopeShareQuery {
 

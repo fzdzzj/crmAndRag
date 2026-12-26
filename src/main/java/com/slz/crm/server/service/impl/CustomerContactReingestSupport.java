@@ -9,15 +9,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executor;
 
-/**
- * 客户联系人变更后所属公司语义重摄取协作类（add-customer-contact-retrieval 任务 1.3 / 任务 4.1 PMD NcssCount 拆分： 拆自 {@link
- * CustomerContactServiceImpl}，行为等价；add-unified-business-semantic-retrieval 任务 2.1
- * 升级为**事务后异步派发**）。纯静态协作，无可变共享状态。
- *
- * <p>职责：联系人列表去重取公司 id、事务提交后对受影响公司批量回查重嵌（复用 {@link CustomerSemanticHookSupport#runAfterCommitAsync}
- * 的 afterCommit 闸与 {@link CustomerSemanticHookSupport#reingestById} 的回查重嵌）。无 embedding 配置
- * （ingestion 缺失）或 executor 缺失时整体跳过，静默降级不致既有 IT 失败。
- */
+/** 客户联系人变更后所属公司语义重摄取协作类：按公司 id 去重并在事务提交后异步重嵌；无 embedding 或 executor 时跳过降级。 */
 final class CustomerContactReingestSupport {
 
   private CustomerContactReingestSupport() {}

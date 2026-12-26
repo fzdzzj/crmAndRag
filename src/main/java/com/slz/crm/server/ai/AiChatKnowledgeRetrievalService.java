@@ -13,16 +13,9 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 /**
- * 助手检索编排。
+ * 助手双源检索编排（知识库 + 业务数据）：KB 关闭时不检索不注提示，开启零命中时注入诚实生成标记；业务检索异常时降级为空业务段。
  *
- * <p>KB OFF 绝不触发检索，也绝不注入未命中提示；KB ON 零命中时注入诚实生成的标记， 避免旧 RAG 的“强制兜底一句未检索到”。B 生产实现合入后只需替换 port 实现。
- *
- * <p>topK 参数化（add-context-compression-and-enrichment 任务 4.1）：检索条数从动态配置 {@code rag.retrieval.topK}
- * 解析；缺省/非法回退值与生产检索实现同源（{@link RetrievalDefaults#TOP_K}，TASK-18 收敛，曾孤例 4 判漏配）， 一致性由 {@code
- * RetrievalParamTruthSourceTest} 门禁保证。
- *
- * <p>任务 3.2（add-customer-semantic-retrieval）：升级为知识库 + 业务数据双源编排——业务检索跟随 {@code useKnowledgeBase}
- * 开关；业务端口未就绪/检索异常一律 WARN + 空业务段降级，主答流程与旧路径逐字节一致。
+ * <p>检索条数取动态配置 {@code rag.retrieval.topK}，缺省回退 {@link RetrievalDefaults#TOP_K}。
  */
 @Slf4j
 @Component

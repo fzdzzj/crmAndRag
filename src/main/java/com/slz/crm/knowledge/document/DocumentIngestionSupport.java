@@ -40,15 +40,15 @@ final class DocumentIngestionSupport {
       DocumentVectorChunkMapper chunkMapper,
       DocumentService documentService) {
     vectorStore.deleteByDocumentId(file.getDocumentId());
-    // multimodal-shared-space 任务 3.2：图片视觉向量与文本切片同口径双清（未装配 image 库 = 零调用）
+    // 图片视觉向量与文本切片同口径双清（未装配 image 库则不调用）
     ImageVectorCleanupRegistry.deleteByDocumentId(file.getDocumentId());
     List<DocumentVectorChunkEntity> children =
         persistChunks(file, chunks, chunkMapper, documentService);
     List<VectorRecord> vectorRecords = new ArrayList<>(children.size());
     for (int index = 0; index < children.size(); index++) {
       DocumentVectorChunkEntity entity = children.get(index);
-      // 块头只进嵌入输入（方案05）：文件名/类目/页级锚点给碎片块全局视野；
-      // DB chunk_text 与 VectorRecord.text 保持原文，引用展示不受前缀污染（任务 2.1）
+      // 块头仅进嵌入输入：文件名/类目/页级锚点为碎片块补充全局上下文；
+      // DB chunk_text 与 VectorRecord.text 保持原文，避免引用展示被前缀污染
       String embedText =
           ChunkHeaderText.wrap(
               file.getOriginalFilename(),
@@ -60,13 +60,13 @@ final class DocumentIngestionSupport {
       vectorRecords.add(createVectorRecord(file, entity, embedding, chunks.get(index)));
     }
     vectorStore.upsertAll(vectorRecords);
-    // multimodal-shared-space 任务 3.1：描述切片同源的真视觉向量写独立 image 集合（开关关/未暂存 = 零调用）
+    // 描述切片同源的真视觉向量写入独立 image 集合（开关关闭或未暂存则不调用）
     ImageVectorFlushSupport.flush(file, children, chunks, ImageVectorCleanupRegistry.store());
     return children;
   }
 
   /**
-   * 切片落库（提案4 任务 3.2，双粒度索引）：子块行 + 语义切分产生的父块行。
+   * 切片落库（双粒度索引）：子块行 + 语义切分产生的父块行。
    *
    * <p>父块分组规则：相邻且 parentText 逐字相同、页锚点一致的连续子块属同一逻辑段； 段被切成 ≥2
    * 个子块时才落一行父块（chunk_role=PARENT，chunk_index 从子块总数+1 起编号、 与子块序号空间隔离），子块挂 parent_chunk_id。恰好 1
@@ -74,8 +74,8 @@ final class DocumentIngestionSupport {
    *
    * <p>父块行不嵌入、不产向量记录——父块是生成单元不是检索单元（稀疏召回与邻居 增强只消费 CHILD 行）。
    *
-   * <p>写库批次化（update-document-chunk-write-batching）：父块与子块各以固定上限的受限批次多行 INSERT 落库 （父块先取得自增 ID，再把
-   * parent_chunk_id 写给子块），行数/顺序/锚点/角色/父子分组与逐条写库一致。
+   * <p>写库批次化：父块与子块各以固定上限的受限批次多行 INSERT 落库（父块先取得自增 ID，再把 parent_chunk_id
+   * 写给子块），行数/顺序/锚点/角色/父子分组与逐条写库一致。
    *
    * @return 已落库的子块行（按 chunkIndex 升序，即向量写库与计数的口径）
    */

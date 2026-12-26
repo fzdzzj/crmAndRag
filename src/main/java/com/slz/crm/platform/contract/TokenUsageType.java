@@ -1,10 +1,6 @@
 package com.slz.crm.platform.contract;
 
-/**
- * Token 计量类型（冻结契约，B/C 产数，D 聚合）。
- *
- * <p>枚举完整性说明：意图分类与摘要也要计量（D14 补盲点）， 因此必须有 {@link #INTENT} 与 {@link #SUMMARY}，不能只有 chat/embedding。
- */
+/** Token 计量类型枚举（含普通对话、向量、视觉及意图/摘要旁路调用）。 */
 public enum TokenUsageType {
 
   /** 普通对话生成（含工具调用循环中的各轮） */

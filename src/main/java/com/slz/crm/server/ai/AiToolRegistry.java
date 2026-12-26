@@ -210,7 +210,7 @@ public class AiToolRegistry {
         user);
   }
 
-  /** extend-ai-query-tools 任务 1.1 / 1.2：跟进任务、业务活动与阶段审批工具编排。 */
+  /** 注册跟进任务、业务活动与阶段审批查询工具。 */
   private void registerContactTaskTools(List<ToolCallback> callbacks, RoleAO user) {
     add(
         callbacks,

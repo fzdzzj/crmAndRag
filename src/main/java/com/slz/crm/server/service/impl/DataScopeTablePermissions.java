@@ -3,12 +3,7 @@ package com.slz.crm.server.service.impl;
 import com.slz.crm.common.enumeration.PermissionOperates;
 import java.util.Map;
 
-/**
- * 表名到数据权限枚举映射的静态持有类（tighten-pmd-residual-325 任务 6.4 批C： 拆自 {@link
- * DataScopeServiceImpl}，映射内容一字未改，行为等价）。
- *
- * <p>key: 表名, value: [ONLY_MY权限, TAGE权限, ALL权限, DEPT权限, DEPT_AND_CHILD权限]， 下标语义见本类 PERMISSION_* 常量。
- */
+/** 表名到数据权限枚举数组 {@code [ONLY_MY, TAGE, ALL, DEPT, DEPT_AND_CHILD]} 的静态映射持有类。 */
 final class DataScopeTablePermissions {
 
   private DataScopeTablePermissions() {}

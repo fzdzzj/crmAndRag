@@ -47,13 +47,8 @@ import reactor.core.publisher.Flux;
  *   <li><b>视觉 {@link #vision(Prompt)}</b>：compatible-mode + 强制 vision 模型。
  * </ul>
  *
- * <p>修正轮2：新增 {@link ModelCallOptions} 重载，thinking=true 时 sync 走 RestClient 拦截器注入 enable_thinking。
- *
- * <p>tighten-pmd-residual-325 任务 6.4 批A：compatible-mode 协议细节（模型装配 / thinking JSON / SSE chunk 解析）拆至
- * {@link CompatibleModeSupport}，本类只保留路由与结果转换，行为等价。
- *
- * <p>wire-llm-call-timeout 任务 3：非流式 chat / vision / embed 四处同步 call 点经 {@link #callWithTimeout} 接线
- * {@code platform.ai.model.timeout-seconds}——超时快速失败并真中断底层调用，0 保持不限时；流式路不在此列。
+ * <p>compatible-mode 协议细节由 {@link CompatibleModeSupport} 承担；非流式 sync 调用经 {@link #callWithTimeout}
+ * 应用超时控制，流式路不限时。
  */
 @Component
 public class ModelProviderImpl implements ModelProvider {
@@ -67,13 +62,13 @@ public class ModelProviderImpl implements ModelProvider {
   private final CompatibleModeSupport compatibleMode;
 
   /**
-   * multimodal-shared-space 任务 1.1：DashScope 文本-图像联合 embedding 协议细节（真视觉，图→向量）。
+   * DashScope 文本-图像联合 embedding 协议细节（图→向量）。
    *
    * <p>不并入 {@code dashScopeEmbeddingModel}：后者是 Spring AI 文本 embedding 通道，只承载文本语料。
    */
   private final ImageEmbeddingSupport imageEmbeddingSupport;
 
-  /** wire-dependency-circuit-breaker 任务 3：模型外呼的熔断护栏（依赖名按 chat / embed / vision 分路）。 */
+  /** 模型外呼的熔断护栏（依赖名按 chat / embed / vision 分路）。 */
   private final ModelCallGuard guard;
 
   /**
@@ -156,13 +151,8 @@ public class ModelProviderImpl implements ModelProvider {
   }
 
   /**
-   * 文本向量（DashScope 文本 embedding）。
-   *
-   * <p><b>usage 口径</b>（multimodal-gray-and-eval-threshold 任务 3.1 实测留痕）：DashScope 文本 embedding
-   * 端点<b>不回流 usage</b> （{@code EmbeddingResponse#getMetadata().getUsage()} 为 null），故 {@code
-   * promptTokens}/{@code totalTokens} 为 {@code null} = <b>未知</b>，不是 0。调用次数由 {@code
-   * TokenUsageRecorderImpl} 的 {@code ai.token.record.calls} 计， token 不可得由 {@code
-   * ai.token.usage.unavailable} 声明；不在此处按字符数估算伪造 token。
+   * 文本向量（DashScope 文本 embedding）：该端点不返回 token usage，故 {@code promptTokens}/{@code totalTokens} 置
+   * {@code null} 表示未知，不按字符数估算伪造。
    */
   @Override
   public ModelCallResult<float[]> embed(EmbeddingRequest request) {
@@ -198,7 +188,7 @@ public class ModelProviderImpl implements ModelProvider {
   }
 
   /**
-   * 图片视觉向量（multimodal-shared-space 任务 1.1）：走 DashScope 文本-图像联合 embedding 原生端点，图→向量，不做文本降维。
+   * 图片视觉向量：走 DashScope 文本-图像联合 embedding 原生端点，图→向量，不做文本降维。
    *
    * <p>熔断依赖名沿用 {@code model-embed}：视觉 embedding 与文本 embedding 是同一个 DashScope 依赖，隔离点在向量集合不在依赖名； 超时沿用
    * {@code platform.ai.model.timeout-seconds} 的同一调用方护栏（与文本 embed 逐项一致）。
@@ -214,8 +204,6 @@ public class ModelProviderImpl implements ModelProvider {
         properties.getImageEmbeddingModel());
   }
 
-  // ==================== 修正轮2 ====================
-
   @Override
   public ModelCallResult<String> chat(Prompt prompt, ModelCallOptions options) {
     return chat(applyOptions(prompt, options));
@@ -226,8 +214,7 @@ public class ModelProviderImpl implements ModelProvider {
     Prompt translated = applyOptions(prompt, options);
     Flux<ChatResponse> result;
     if (options != null && options.hasTools()) {
-      // 修正轮3：工具优先——走 Spring AI tool loop（enable_thinking 尽力而为，
-      // 手工 JSON 路径不支持工具，不能为 thinking 破坏 tool loop）
+      // 工具优先：走 Spring AI tool loop（手工 JSON 路径不支持工具，不能为 thinking 破坏 tool loop）
       result = streamChat(translated);
     } else if (translated.getOptions() instanceof OpenAiChatOptions opts
         && opts.getHttpHeaders() != null
@@ -260,7 +247,7 @@ public class ModelProviderImpl implements ModelProvider {
     return result;
   }
 
-  /** 翻译 ModelCallOptions 到 OpenAiChatOptions（修正轮2：thinking 头标记）。 */
+  /** 翻译 {@link ModelCallOptions} 到 {@link OpenAiChatOptions}。 */
   private Prompt applyOptions(Prompt prompt, ModelCallOptions options) {
     Prompt result;
     if (options == null) {
@@ -287,7 +274,7 @@ public class ModelProviderImpl implements ModelProvider {
     return result;
   }
 
-  /** 从调用方 options 构建 OpenAiChatOptions（修正轮2：非 OpenAi 入参不丢参）。 */
+  /** 从调用方 options 复制构建 {@link OpenAiChatOptions}，保留非 OpenAi 入参的通用字段。 */
   private OpenAiChatOptions overlayFrom(ChatOptions source) {
     OpenAiChatOptions result;
     if (source instanceof OpenAiChatOptions openAi) {

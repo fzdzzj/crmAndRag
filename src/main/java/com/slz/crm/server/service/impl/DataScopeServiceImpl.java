@@ -20,16 +20,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
- * 数据权限服务实现
+ * 多级数据权限服务实现（同时实现 {@link DataScope} 契约）。
  *
- * <p>多级数据权限系统的核心服务，同时实现冻结契约 {@link DataScope}。
- *
- * <p>线程安全：本类无可变共享状态，所有请求状态都在方法栈内，可安全被并发调用。
- *
- * <p>tighten-pmd-residual-325 任务 6.4 批C：表名→权限枚举映射拆至 {@link DataScopeTablePermissions}、 SQL 条件拼装拆至
- * {@link DataScopeConditionComposer}（纯静态零查询）、部门维度解析拆至 {@link DataScopeDepartmentResolver}、 级别解析拆至
- * {@link DataScopeLevelResolver}；本类保留数据查询、契约门面与条件路由。守卫式早返回按超集不变量单出口化， 判定结果与拆分前逐场景等价（等价基准见
- * DataScopeScopeMatrixTest），行为等价。协作对象经懒初始化装配， 构建后内容不可变（JMM final 语义保证安全发布），不破坏本类的并发安全性。
+ * <p>本类无可变共享状态；协作对象经懒初始化装配且构建后不可变，支持并发安全调用。
  */
 @Slf4j
 @Service

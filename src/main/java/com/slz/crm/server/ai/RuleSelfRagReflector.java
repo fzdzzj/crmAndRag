@@ -14,23 +14,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
- * 确定性规则反思器（add-self-rag-reflection 任务 1.1）。
+ * 确定性规则反思器：零模型调用，校验越界/空块/低支撑引用并剥除，存在无据断言时保留正文并追加 {@link #UNSUPPORTED_CLAIM_NOTE}。
  *
- * <p>零模型调用、确定性校验三类引用并剥除/软降级：
- *
- * <ul>
- *   <li>引用编号越界：编号 &lt; 1 或 &gt; sources.size()；
- *   <li>指向空块：对应片段 excerpt 为 null 或空白；
- *   <li>引用与命中源不匹配：子句与对应片段无可靠支撑（支撑分 &lt; 生效的 keepMin，默认 0.12）。
- * </ul>
- *
- * <p>软降级处置（D2）：存在无据断言/剥除引用时，保留答案文本，并在末尾追加尾注 {@link #UNSUPPORTED_CLAIM_NOTE}。
- *
- * <p>阈值来源（fix-backlog-batch2 ⑫）：不再直读编译期 {@link CitationAligner#KEEP_MIN}，改由 {@link
- * CitationThresholdsResolver} 经 {@code Supplier<CitationThresholds>} 注入——与 {@code
- * AiChatStreamFinalizer} 同一范式，每次反思实时解析，运营改配置即热生效； 未配置/无动态配置服务时逐键回落 {@link
- * CitationThresholds#defaults()}，行为与升级前逐字节等价。核心逻辑仍零 Spring 依赖：类里只有 一个 {@code
- * java.util.function.Supplier} 字段，测试与旁路场景用无参构造即可。
+ * <p>阈值通过 {@code Supplier<CitationThresholds>} 动态读取并回落默认常量，核心逻辑零 Spring 依赖。
  */
 @Service
 public class RuleSelfRagReflector implements SelfRagReflector {

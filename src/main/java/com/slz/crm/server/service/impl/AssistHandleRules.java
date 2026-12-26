@@ -7,11 +7,7 @@ import com.slz.crm.pojo.entity.AssistRequestEntity;
 import java.time.LocalDateTime;
 import java.util.Objects;
 
-/**
- * 协助处理入参校验与终态改写（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>纯静态、零查询、零落库：状态机终态的合法性与实体字段改写在这里，记录加载与落库由调用方负责。 错误码、提示语、字段清空规则（通过填内容清理由，驳回/拒绝填理由清内容）一字未改。
- */
+/** 协助处理入参校验与终态字段改写规则（纯静态、无查询、无落库）。 */
 final class AssistHandleRules {
 
   private AssistHandleRules() {}

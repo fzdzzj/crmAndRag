@@ -41,7 +41,7 @@ public interface BusinessActivityUserMapper extends BaseMapper<BusinessActivityU
   void deleteByActivityId(@Param("activityId") Long activityId);
 
   /**
-   * 一次 IN 查询某商业活动已存在的用户关联（A-8 集合化：替代逐个 exists 的 check-then-act 循环）
+   * 一次 IN 查询某商业活动已存在的用户关联。
    *
    * @param activityId 商业活动ID
    * @param userIds 待判定的用户ID集合（可为请求内重复 id，去重由调用方负责）

@@ -25,23 +25,12 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 
 /**
- * S1 窗内共现语料构造器（near-dup-ingest-s1-window-cooccurrence 任务 A.2/A.3，零外呼）。
- *
- * <p><b>与 {@link NearDuplicateCorpus} 的关系</b>：只读复用其 {@code generate()} 的 base 序（生成序 =
- * 提取序），<b>不往里加变体种类</b>——该类的变体清单与顺序被 6 份冻结锚的 {@code selectionRule} 引用。本类另立三种 S1 变体（{@code
- * jpeg-95}/{@code jpeg-85}/{@code scale-95}，对应卡 28 预注册的 「原生分辨率重编码 / 轻度 JPEG 重压 / 整图微缩」三项语义，D1
- * 澄清），参数在类内写死（D2：先钉死后测分，看到分数后不得回改重跑）。
- *
- * <p><b>规则全部跑前冻结</b>（proposal R1/R3）：base 取 {@code nist-sp800-101r1} 生成序前 2 个「短边 ≥64px」者（{@code
- * ExcludedBase} 纯色/低色数排除口径已在 {@code generate()} 内生效，唯一色数 ≤1 者不进 bases）；变体短边用<b>本地像素断言</b>（不花调用），
- * {@code scale-95} 落地边不足时按「减缩」梯子换参数重造（R1），梯子走完仍不足即抛（停手上报，不许弃图凑数）；查询按「2 base × 3 形态」机械推导， 文本取自 base
- * 所在页的 PDFBox 提取文本（零外呼，D4），图像分量 = base 位图。
- *
- * <p><b>确定性</b>：无随机源、无时间戳；JPEG 质量显式 {@code ImageWriteParam}，缩放双线性，同一输入两次生成字节相等（守卫断言）。
+ * S1 窗内共现语料构造器（零外呼）：基于 {@link NearDuplicateCorpus} 提取序选取 base，生成确定性的 {@code jpeg-95}/{@code
+ * jpeg-85}/{@code scale-95} 变体及 PDFBox 文本查询。
  */
 final class NearDupS1Corpus {
 
-  /** base 来源出版物键（proposal R1 冻结：只用 nist-sp800-101r1，不下载新资产）。 */
+  /** base 来源出版物键（不新增下载资产）。 */
   static final String DOC_KEY = "nist-sp800-101r1";
 
   /** 生产提取器最短边下限（PdfImageExtractor.MIN_EDGE_PX 同值；NearDupIngestGateProbeIT 同款本地断言）。 */

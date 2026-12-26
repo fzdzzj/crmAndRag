@@ -2,10 +2,7 @@ package com.slz.crm.knowledge.retrieval;
 
 import java.util.regex.Pattern;
 
-/**
- * 承重句判定（tighten-pmd-residual-325 任务 6.3 自 RuleContextCompressor 拆出，行为等价）。
- * 承重句：含数字（金额/期限/数量）、定义或键值冒号、序号条目、条款引用—— 对应 rag-kb 方案10"保留锚点句"的确定性口径。
- */
+/** 承重句判定：识别含数字、键值冒号、序号条目或条款引用的关键句子以在压缩时优先保留。 */
 final class LoadBearingSentences {
   private static final Pattern NUMBERED_ITEM =
       Pattern.compile("^\\s*[（(]?[0-9一二三四五六七八九十]{1,4}[）)、，.．]");

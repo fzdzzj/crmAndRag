@@ -12,8 +12,8 @@ import org.springframework.context.annotation.Configuration;
 /**
  * 验证 {@link ModelProviderImpl} 的 Spring Bean 注册和 {@code ObjectProvider<ModelProvider>} 可发现性。
  *
- * <p>为什么要这个测试：IT 手工构造不走 Spring 容器，无法证明 Bean 注册。 消费方（Lane B/C/D）约定用 {@code
- * ObjectProvider<ModelProvider>} 注入做缺 Bean 安全降级， 本测试用最小上下文实打实验证注册链路。
+ * <p>由于集成测试手工构造不走 Spring 容器，无法证明 Bean 注册；调用方约定用 {@code ObjectProvider<ModelProvider>}
+ * 注入以支持缺省降级，本测试用最小上下文验证注册链路。
  */
 class ModelProviderBeanDiscoveryTest {
 

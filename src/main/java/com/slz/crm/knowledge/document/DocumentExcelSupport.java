@@ -8,12 +8,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/**
- * Excel 行级解析支持类（tighten-pmd-residual-325 任务 6.3 自 DocumentService 拆出，行为等价）。 按行保留 rowIndex，满足 D15
- * 来源锚点要求；表头投影与列名回退策略见各方法。
- */
+/** Excel 行级解析支持类：按行保留 rowIndex 作为表格来源锚点，提供表头投影与列名回退。 */
 final class DocumentExcelSupport {
-  /** 表头启发式（add-excel-header-projection 任务 1.2）：非空格 ≥ 2 且每格长度 ≤ 32。 */
+  /** 表头启发式门槛：非空格至少 2 个且每格长度不超过 32。 */
   private static final int HEADER_MIN_NON_EMPTY = 2;
 
   private static final int HEADER_CELL_MAX_LEN = 32;
@@ -43,7 +40,7 @@ final class DocumentExcelSupport {
     return new ParsedDocument("excel", pages);
   }
 
-  /** 表头启发式（add-excel-header-projection 任务 1.2）：非空格 ≥ 2 且每格长度 ≤ 32。 */
+  /** 表头启发式门槛：非空格至少 2 个且每格长度不超过 32。 */
   private static boolean looksLikeHeaderRow(Map<Integer, String> row) {
     boolean result = row != null && !row.isEmpty();
     if (result) {

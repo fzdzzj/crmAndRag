@@ -6,12 +6,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * UserContext 契约范围判定协作类（tighten-pmd-residual-325 任务 6.4 批C：拆自 {@link DataScopeServiceImpl}，行为等价）。
- *
- * <p>职责：冻结契约 {@link com.slz.crm.platform.contract.DataScope} 三方法——级别解释、 可见部门集合、单条记录读判定。部门子树解析经
- * {@link DataScopeDepartmentResolver} 委托。 无可变共享状态。
- */
+/** UserContext 契约范围判定协作类：负责级别解析、可见部门集合及单条记录读判定，无可变共享状态。 */
 class DataScopeUserScopeGuard {
 
   private final DataScopeDepartmentResolver departmentResolver;

@@ -17,7 +17,7 @@ import org.springframework.boot.actuate.health.HealthIndicator;
 import org.springframework.boot.actuate.health.Status;
 
 /**
- * 启动期 Fail-Fast 校验测试（TASK-10 AC1）。
+ * 启动期 Fail-Fast 校验测试。
  *
  * <p>三条不变式：① 必需依赖非 UP 即抛异常阻断启动，且异常指名组件与原因； ② 单次探测被 {@code app.dependency.health-timeout-ms}
  * 硬截断，慢依赖不得拖住启动； ③ provider 为 in-memory 时对应组件不参与校验，且缺指示器属于配置错误（必须报错，不得静默放行）。

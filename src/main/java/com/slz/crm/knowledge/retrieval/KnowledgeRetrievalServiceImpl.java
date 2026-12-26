@@ -45,8 +45,8 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
   private static final Logger LOG = LoggerFactory.getLogger(KnowledgeRetrievalServiceImpl.class);
 
   /**
-   * 缺省 topK/minScore 引用单一真相源 {@link RetrievalDefaults}（TASK-18，漂移由 RetrievalParamTruthSourceTest
-   * 门禁拦截；取值消费在 {@link RetrievalConfigResolver}，常量落点按门禁契约保留本类）。
+   * 缺省 topK/minScore 引用单一真相源 {@link RetrievalDefaults}（漂移由 RetrievalParamTruthSourceTest 门禁拦截；取值消费在
+   * {@link RetrievalConfigResolver}，常量落点按门禁契约保留本类）。
    */
   static final int DEFAULT_TOP_K = RetrievalDefaults.TOP_K;
 
@@ -96,7 +96,7 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
   private KbRetrievalStrategyService kbStrategyService;
 
   /**
-   * 图片视觉向量库（multimodal-shared-space 任务 4.2；字段注入以免改兼容构造签名）。
+   * 图片视觉向量库（采用字段注入以保持既有构造签名兼容）。
    *
    * <p>null = 未装配（裁剪装配/单测）：图片路退回文本集合，行为与升级前一致。
    */
@@ -260,8 +260,8 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
 
     Reranker reranker = activeReranker();
     List<RetrievalCandidate> textCandidates = reranker.rerank(retrievalQuery, fusedTextCandidates);
-    // image-retrieval-threshold-gate 任务 2.1：图像路改传独立同图阈值（不再复用文本 minScore 0.20）；
-    // 任务 2.2：近重复图降权放在重排之后（默认重排器用 hit.score 做 min-max，会抹平召回期打折）。
+    // 图像路改传独立同图阈值，不再复用文本 minScore；
+    // 近重复图降权放在重排之后，避免默认重排器用 hit.score 做 min-max 时抹平召回期打折。
     List<RetrievalCandidate> imageCandidates =
         hasImageVector
             ? ImageSimilarityGate.downWeightNearDuplicates(

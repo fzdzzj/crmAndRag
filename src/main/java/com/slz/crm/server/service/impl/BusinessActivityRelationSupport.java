@@ -28,12 +28,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.beans.BeanUtils;
 
-/**
- * 商业活动关联关系维护支持类：关联用户/联系人的增删同步与附件级联删除，纯静态、无状态。
- *
- * <p>A-8 集合化：存在性判定由「逐条 exists + 逐条写」改为「一次 IN 查询取已存在集合 + list-vs-set 比对 + 批量写（多值 insert / 单条 IN
- * delete）」，单方法 SQL 条数由 2N 降到 2。错误码、文案、null 跳过口径与「请求内重复 id」旧语义逐路径保持不变。
- */
+/** 商业活动关联关系维护支持类：采用一次 IN 查询与批量读写同步关联用户/联系人及级联删除附件，纯静态、无状态。 */
 final class BusinessActivityRelationSupport {
 
   private BusinessActivityRelationSupport() {}
@@ -126,12 +121,7 @@ final class BusinessActivityRelationSupport {
     }
   }
 
-  /**
-   * E-16：活动创建路径的关联联系人批量写入。
-   *
-   * <p>新建活动必无既有行，故不做存在性判定（与旧 create 逐条 insert 等价）；null 列表跳过口径保留；实体装饰 （BeanUtils 拷贝 + activityId +
-   * creatorId）与旧实现一致，create_time 走库默认。
-   */
+  /** 新建活动时的关联联系人批量写入（无既有行无需查重，null 列表跳过，create_time 走库默认）。 */
   static void insertActivityContactRelations(
       Long activityId,
       List<BusinessActivityContactDTO> contactDTOList,
@@ -151,7 +141,7 @@ final class BusinessActivityRelationSupport {
     businessActivityContactMapper.batchInsert(entities);
   }
 
-  /** E-16：活动创建路径的关联用户批量写入（同上：无存在性判定、null 跳过、装饰与旧实现一致）。 */
+  /** 新建活动时的关联用户批量写入（无既有行无需查重，null 列表跳过）。 */
   static void insertActivityUserRelations(
       Long activityId,
       List<BusinessActivityUserDTO> userDTOList,

@@ -10,7 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 
 /**
- * 真视觉向量的摄取侧生产与暂存（multimodal-shared-space 任务 3.1）。
+ * 真视觉向量的摄取侧生产与暂存。
  *
  * <p>为什么单独成类：{@link PdfImageSliceIngestService} 已被 PMD {@code NcssCount}（类级 150）压在预算附近，视觉 embedding
  * 的外呼、 计量与暂存放进主类会直接顶破道闸；这里承接"逐图 embedImage → 暂存 → 由 {@link ImageVectorFlushSupport} 消费"的整段形态，主类只留

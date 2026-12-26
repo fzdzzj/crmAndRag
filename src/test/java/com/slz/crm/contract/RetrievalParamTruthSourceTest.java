@@ -29,30 +29,16 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 
 /**
- * 检索参数单一真相源门禁（TASK-18 裁定，CI 阶段 1 常驻，纯 JVM 无外部依赖）。
- *
- * <p>真相源 = 文档 + Registry + 基准三方一致的 (topK=5, minScore=0.20)。本测试强制四方逐项一致：
- *
- * <ul>
- *   <li>{@link KnowledgeRetrievalServiceImpl} 的 {@code DEFAULT_TOP_K} / {@code DEFAULT_MIN_SCORE}
- *       常量（反射读取）；
- *   <li>{@link AiChatKnowledgeRetrievalService} 的动态配置未装配时的运行期默认 topK（mock 端口捕获实参）；
- *   <li>{@link DynamicConfigKeyRegistry} 注册的 {@code rag.retrieval.topK} / {@code
- *       rag.retrieval.minScore} 默认值（管理台展示口径）；
- *   <li>{@code docs/dynamic-config-keys.md} 表格中两键的默认值列。
- * </ul>
- *
- * <p>任一来源漂移（含基准口径的 5）本测试即红。历史教训：AiChat 编排曾孤例 topK=4（线上召回从未被测过）、 Registry 曾展示 minScore=0.0 而运行值为
- * 0.2。文档表格行被删除同样视为门禁失败（宁可报错不静默跳过）。
+ * 检索参数单一真相源门禁：强制 {@link KnowledgeRetrievalServiceImpl}、{@link
+ * AiChatKnowledgeRetrievalService}、{@link DynamicConfigKeyRegistry} 与 {@code
+ * docs/dynamic-config-keys.md} 的 topK/minScore 默认值保持一致。
  */
 class RetrievalParamTruthSourceTest {
 
   private static final String TOP_K_KEY = "rag.retrieval.topK";
   private static final String MIN_SCORE_KEY = "rag.retrieval.minScore";
 
-  /**
-   * 裁定真相源值（TASK-18 spec「裁定」节；基准侧 RagRealRetrievalBenchmarkIT / ChunkNgramRecallGateIT 均为 TOP_K=5）。
-   */
+  /** 检索默认 topK 真相源值。 */
   private static final int TRUTH_TOP_K = 5;
 
   private static final double TRUTH_MIN_SCORE = 0.20D;

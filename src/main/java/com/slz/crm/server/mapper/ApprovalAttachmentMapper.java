@@ -10,7 +10,7 @@ import org.apache.ibatis.annotations.Param;
 public interface ApprovalAttachmentMapper extends BaseMapper<ApprovalAttachmentEntity> {
 
   /**
-   * 多值 INSERT 批量落库（E-15：替代 saveBatch 内逐条 insert，事务边界由调用方短事务界定）。
+   * 多值 INSERT 批量落库（事务边界由调用方短事务界定）。
    *
    * @param entities 待插入的附件实体列表
    * @return 插入行数

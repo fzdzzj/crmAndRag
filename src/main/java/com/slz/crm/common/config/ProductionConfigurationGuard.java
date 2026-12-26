@@ -5,14 +5,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
-/**
- * 生产配置守卫（任务 3：生产 fail-fast，避免带病上线）。
- *
- * <p>职责：只在 {@code prod} profile 生效，启动期逐项校验安全相关配置， 任一项不满足直接抛 {@link IllegalStateException} 阻断启动。
- * 这类问题（弱密钥、默认口令、裸 Actuator、auto-table 改表）在测试环境往往不暴露， 只能靠启动期硬闸兜底。
- *
- * <p>为什么不做成“告警不阻断”：安全项的代价是“上线后被扫出/被脱库”， 修复成本远高于本次启动失败，所以选择 fail-fast（任务 3 原文口径）。
- */
+/** 生产配置守卫：仅在 {@code prod} profile 生效，启动期校验关键安全配置并 fail-fast 阻断带病上线。 */
 @Component
 @Profile("prod")
 public class ProductionConfigurationGuard implements InitializingBean {
@@ -47,7 +40,7 @@ public class ProductionConfigurationGuard implements InitializingBean {
     // 3) 数据库凭据
     required("spring.datasource.username");
     required("spring.datasource.password");
-    // 4) 表结构只能由 Flyway 管理（D2 / 任务 4）
+    // 4) 表结构只能由 Flyway 管理
     String autoTableMode = environment.getProperty("auto-table.mode", "none");
     if (!"none".equalsIgnoreCase(autoTableMode)) {
       fail("生产 profile 必须 auto-table.mode=none（当前 " + autoTableMode + "），表结构以 Flyway 为唯一真相源");
@@ -60,7 +53,7 @@ public class ProductionConfigurationGuard implements InitializingBean {
         .equalsIgnoreCase(environment.getProperty("platform.actuator.protected-enabled", "true"))) {
       fail("生产 profile 必须 platform.actuator.protected-enabled=true");
     }
-    // 6) 向量库：生产必须真 Qdrant（D9：内存实现仅供本地/测试）
+    // 6) 生产环境必须使用 Qdrant 向量库（内存实现仅供本地/测试）
     String vectorProvider = environment.getProperty("rag.vector-store.provider", "qdrant");
     if (!"qdrant".equalsIgnoreCase(vectorProvider)) {
       fail("生产 profile 必须 rag.vector-store.provider=qdrant（当前 " + vectorProvider + "）");
@@ -70,7 +63,7 @@ public class ProductionConfigurationGuard implements InitializingBean {
     if (DEFAULT_ADMIN_PASSWORD.equals(adminPassword)) {
       fail("生产 profile 必须通过 SLZ_ADMIN_PASSWORD 覆盖默认管理员口令");
     }
-    // 8) 部署架构假设：单副本（卡 P-d）——本地 Caffeine、内存状态机、线程池均为单机设计
+    // 8) 单副本假设：本地 Caffeine、内存状态机与线程池均为单机设计
     if (!"true".equalsIgnoreCase(environment.getProperty("platform.architecture.single-replica"))) {
       fail("生产 profile 必须 platform.architecture.single-replica=true，系统设计基于单副本单体架构");
     }

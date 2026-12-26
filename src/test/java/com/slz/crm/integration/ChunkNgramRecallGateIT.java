@@ -45,53 +45,19 @@ import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.MySQLContainer;
 
 /**
- * ngram 召回质量闸门（complete-hybrid-retrieval-and-rerank 任务 1.2；expand-rag-benchmark 任务 3.2 扩
- * L-14；TASK-21 改走生产链路 + 用例拆可定位；TASK-23 断言收紧为黄金 chunkId）。
+ * ngram 召回质量闸门：在真 MySQL 8.0 上通过生产 {@link SparseRecallService} 验证 L-01～L-14 用例的黄金切片 chunkId 进入
+ * top-5。
  *
- * <p>目的：在真 MySQL（与生产同版本 8.0.36）上验证 V22 的 ngram 全文索引能把 LEXICAL 型查询（型号/编号/专有名词）的黄金切片召回进 top-5——这是「选项
- * A（FULLTEXT ngram）能否作为稀疏召回路载体」的实测决策点：不达标则切换方案 B（内存倒排索引），结论写回 tasks.md 验证记录。
- *
- * <p>断言路径（TASK-21 改动契约 1）：查询一律经<b>生产稀疏召回服务 {@link SparseRecallService}</b>（与线上同一个类、同一段 {@code
- * DocumentVectorChunkMapper#fulltextSearch} SQL、同一套授权 JOIN / {@code is_deleted} / {@code
- * chunk_role='CHILD'} 过滤语义），门禁不再直接执行裸 {@code MATCH...AGAINST}。裸 SQL
- * 只在断言失败的消息里作诊断对照，用于区分「索引层就没召回」与「服务层把召回吃掉了」。 语料因此必须与生产同构：每个切片所属文档都要有 {@code uploaded_file}
- * 归属行，否则稀疏路按授权口径一行都查不到。
- *
- * <p>断言判据（TASK-23 改动契约 1，从 TASK-21 的「top-K 正文含锚点串」收紧）：每个 LEXICAL 用例携带一个<b>可接受黄金 chunkId
- * 集合</b>，断言生产稀疏路 top-K 返回候选中存在 chunkId ∈ 该集合。锚点文本判据弱于「命中正确 chunk」——锚点在入库时被剥离、且同一锚点可出现在多个黄金切片（如
- * {@code XR-500} 同现 model-xr500 与维护表行），共享锚点的用例按实测填多元素集合，不为凑单值改语料。可接受集合 = 所有「剥离后正文仍含该锚点、且原文自带完整 GOLD
- * 标记」的入库切片的 chunkId。
- *
- * <p>chunkId 捕获（TASK-23 改动契约 2，确定性口径）：种子插入<b>不依赖自增顺序假设</b>——每个带 GOLD 标记的切片入库后按业务键（document_id +
- * chunk_index）回查主键，回查必须恰得 1 行，否则装配直接失败；逐用例的可接受集合在装配期算好（用例号 → chunkId 集合），经 {@code @MethodSource}
- * 数据结构以懒取 supplier 形式传入断言（装配在 {@code @BeforeAll} 完成，用例参数在 JUnit 发现期即创建，故集合必须延迟解析而非发现期求值）。
- *
- * <p>方法：把 rag-quality/fixtures 的 LEXICAL 相关语料（型号目录/代号登记册 + 扩容新增的 客户 SOP/价格政策/区域政策/SLA/维保周期表，其余
- * fixtures 作干扰项）经真实 {@link DocumentService} 分块后灌入 document_vector_chunk（剥离 GOLD 标记，与基准数据准备
- * 同口径），用整句查询（不做关键词抽取）走服务层，断言每个 LEXICAL 用例（L-01～L-14）的黄金切片 chunkId 进入 top-5。
- *
- * <p>可定位性（TASK-21 改动契约 2）：14 个 LEXICAL 用例为 {@code @ParameterizedTest} 的 14 条独立用例，用例号即展示名，
- * 单条退化只红那一条； 语料装配哨兵（GOLD 标记全集被发现）是第 15 条独立用例。TASK-23 只收紧判据（锚点文本 → 黄金 chunkId 集合），用例总数、{@code TOP_K}
- * 截断、Docker 守卫与建数据方式逐字不动；失败消息仍保留「生产路 top-K 明细 + 裸 SQL 诊断对照」（TASK-23 契约 3）。
- *
- * <p>recall 门槛（TASK-21 改动契约 2，禁止顺手动）：{@code TOP_K = 5}，即稀疏路 recall@5 必须 14/14 命中；5 与生产 topK 默认值
- * （单一真相源 {@code platform.contract.RetrievalDefaults.TOP_K}）及质量基准 TOP_K=5 同口径。
- *
- * <p>FTS 刷盘（expand-rag-benchmark 任务 3.2 实测）：InnoDB FULLTEXT 索引对批量插入的 更新先进内存 index
- * cache，刷盘完成前查询过滤正确但相关度全为 0（ORDER BY 退化）。 闸门在入库后执行 {@code OPTIMIZE TABLE} 强制把缓存刷进磁盘索引，保证相关度排序确定；
- * 生产路径由自然的时间间隔（入库与查询不同秒）覆盖，本实测结论记入 tasks.md 验证记录。
- *
- * <p>Docker 门禁：无 Docker 时 assumeTrue 跳过（本地开发机）；CI 真跑。
+ * <p>入库后执行 {@code OPTIMIZE TABLE} 刷盘以避免 InnoDB FULLTEXT 内存缓存导致相关度全为 0；无 Docker 时按 {@code
+ * assumeTrue} 跳过。
  */
 class ChunkNgramRecallGateIT {
 
   /**
-   * LEXICAL 用例（与 RagBenchmarkSuite L-01～L-14 对齐）：用例号、整句问题、黄金锚点。
+   * LEXICAL 用例（与 RagBenchmarkSuite L-01～L-14 对齐）；{@code expectedAnchor} 用于在入库后反查带 GOLD 标记的黄金
+   * chunkId 集合。
    *
-   * <p>TASK-23 起锚点不再直接作断言判据，而是<b>可接受黄金 chunkId 集合的推导键</b>： 集合 = 所有「正文含该锚点且自带 GOLD 标记」的入库切片的
-   * chunkId（多块共享锚点即多元素集，见类注释）。
-   *
-   * @param caseId 用例号，同时是参数化用例展示名（可定位性来源）
+   * @param caseId 用例号，同时是参数化用例展示名
    * @param question 整句查询（不预切词，交给 ngram）
    * @param goldenAnchor 黄金切片正文必含的词法锚点（型号/编号/人名/版本号），用于圈定该用例的可接受黄金 chunkId 集合
    */

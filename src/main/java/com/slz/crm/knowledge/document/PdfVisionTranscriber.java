@@ -58,10 +58,7 @@ public class PdfVisionTranscriber {
   /** 「（截图不清）」次数 / 汉字数 上限；超过则闸门失败。 */
   static final double UNCLEAR_HAN_RATIO_LIMIT = VisionIngestSupport.UNCLEAR_HAN_RATIO_LIMIT;
 
-  /**
-   * 转写提示词（add-vision-pdf-ingest-pilot 任务 1.2）：对齐 {@code _vlm_transcribe.py} 纪律——
-   * 只转写可见内容、不清标「（截图不清）」、不猜测补全、不要寒暄。
-   */
+  /** 转写提示词：仅提取可见文字，模糊处标注「（截图不清）」，禁止猜测补全。 */
   static final String TRANSCRIBE_PROMPT =
       """
             你是精确的课件转写引擎。把这张幻灯片截图的全部内容转写为结构化 Markdown：

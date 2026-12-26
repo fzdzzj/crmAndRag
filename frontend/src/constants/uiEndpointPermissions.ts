@@ -16,8 +16,7 @@ export type ContractPermission<K extends EndpointKey> =
  * UI 端点 → 权限名运行期小表的构造器（编译期护栏）。
  *
  * <p>每键校验：键必须是生成物 {@link EndpointKey}（写错即 TS2339/2353），值必须满足 {@link ContractPermission}
- * （权限名与契约不符 / OPEN 配非 null 即 TS2322）。用显式泛型推断而不是 `keyof typeof` 自引用——后者会把键宽化成
- * `string | number | symbol`，条件类型整体塌成 never（本卡实测）。
+ * （权限名与契约不符 / OPEN 配非 null 即 TS2322）。用显式泛型推断而不是 `keyof typeof` 自引用，避免键宽化后条件类型塌成 never。
  */
 export function defineUiPermissionTable<
   T extends Partial<{ [K in EndpointKey]: ContractPermission<K> }>,
@@ -26,11 +25,9 @@ export function defineUiPermissionTable<
 }
 
 /**
- * UI 端点 → 权限名运行期小表（只登记按钮门控真正用到的端点，57 项）。
+ * UI 端点 → 权限名运行期小表（仅登记按钮门控使用的端点）。
  *
- * <p>端点由各站点原权限名在生成物 `endpointPermission.gen.ts` 里反查得到（提交说明含逐站点取用依据）；
- * 唯一保留手抄 `allow` 的例外 = `sale/list.page.vue` 的 SALES_VIEW_SALE_OPPORTUNITY_ONLY_MY（契约 0 候选，
- * 见 PermissionSiteAuditTest 白名单）。
+ * <p>唯一保留 `allow` 的例外 = `sale/list.page.vue` 的 SALES_VIEW_SALE_OPPORTUNITY_ONLY_MY（见 PermissionSiteAuditTest 白名单）。
  */
 const UI = defineUiPermissionTable({
   'DELETE /business/activity': 'sales:SALES_DELETE_BUSINESS_ACTIVITY',

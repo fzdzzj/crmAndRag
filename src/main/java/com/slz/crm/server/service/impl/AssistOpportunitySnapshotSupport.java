@@ -18,13 +18,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
-/**
- * 商机侧快照装配（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>归属：审批推进的完整商机快照、活动/任务快照的商机摘要、以及按 task_id 明确关联的活动列表。 只读装配，不写库、不带事务注解、不新开事务。
- *
- * <p>审批推进是商机级协助，保留整条商机的活动范围；业务活动和联络任务只冻结当前来源记录及明确关联的活动， 不能因为同一商机而扩大到其他活动。
- */
+/** 商机侧快照装配（只读无事务）：审批推进保留整条商机活动范围，业务活动与联络任务仅冻结当前来源及显式关联活动。 */
 class AssistOpportunitySnapshotSupport {
 
   private final SalesOpportunityMapper salesOpportunityMapper;

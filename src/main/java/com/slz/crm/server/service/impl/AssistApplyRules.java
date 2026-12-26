@@ -13,12 +13,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/**
- * 协助申请项校验与实体装配（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>纯静态、零查询、零落库：申请/重申请两条链的入参校验、去重、实体装配全在这里，DB 与事务交给调用方 （{@link AssistApplyCoordinator} / {@link
- * AssistReapplyCoordinator}）。错误码与提示语一字未改。
- */
+/** 协助申请项校验、去重与实体装配规则（纯静态、无查询、无落库）。 */
 final class AssistApplyRules {
 
   private AssistApplyRules() {}

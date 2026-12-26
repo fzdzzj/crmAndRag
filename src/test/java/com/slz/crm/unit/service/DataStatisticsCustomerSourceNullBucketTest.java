@@ -23,12 +23,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
- * TASK-15 红①：客户来源分布聚合的 NULL / 全空白归桶单测（无 Docker，mock mapper）。
+ * 客户来源分布聚合的 NULL / 全空白归桶单测（无 Docker，mock mapper）。
  *
- * <p>V28 后 {@code customer_company.source} 可空、存量行全 NULL，mapper 会返回 {@code chartTitle} 为 null 的行。修复前
- * 2 参 {@code Collectors.toMap} 在 JVM 内并不 NPE——HashMap 允许 null key，于是结果 Map 静默带上 null 与纯空白两个非法
- * key；真库对外时 Jackson 拒绝 Map null key → HTTP 500（TASK-14 实测）。修复后 null 与 trim 后为空的来源统一并入 {@code "未标注"}
- * 桶，且带 merge 函数防键冲突。
+ * <p>V28 后 {@code customer_company.source} 可空，mapper 会返回 {@code chartTitle} 为 null 或空白的行。若使用 2 参
+ * {@code Collectors.toMap}，HashMap 允许 null key 但对外 Jackson 序列化会抛异常；因此 null 与 trim 后为空的来源统一并入 {@code
+ * "未标注"} 桶，并带 merge 函数防键冲突。
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("客户来源分布：未标注来源归桶")

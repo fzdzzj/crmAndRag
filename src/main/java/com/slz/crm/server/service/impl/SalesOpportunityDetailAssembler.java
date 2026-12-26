@@ -18,10 +18,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/**
- * 商机详情装配协作类（tighten-pmd-residual-325 任务 6.3 拆自 SalesOpportunityServiceImpl，
- * 行为等价）。由主类经工厂方法构造，复用主类注入的 mapper/service，保证 @InjectMocks 测试行为不变。
- */
+/** 商机详情装配协作类，复用主类注入的 mapper 与服务依赖。 */
 class SalesOpportunityDetailAssembler {
 
   private final DataConvertService dataConvertService;
@@ -41,7 +38,7 @@ class SalesOpportunityDetailAssembler {
   }
 
   /**
-   * 按商机状态分组业务活动：无审批记录时全部归入当前阶段，否则按审批时间线匹配（拆自 getOpportunityDetailById，行为等价）。
+   * 按商机状态分组业务活动：无审批记录时全部归入当前阶段，否则按审批时间线匹配。
    *
    * @param opportunity 商机实体
    * @param activities 业务活动列表
@@ -110,7 +107,7 @@ class SalesOpportunityDetailAssembler {
   }
 
   /**
-   * 构建审批记录 VO 列表（包含所有状态的审批记录，拆自 getOpportunityDetailById，行为等价）。
+   * 构建审批记录 VO 列表（包含所有状态的审批记录）。
    *
    * @param opportunity 商机实体
    * @param opportunityId 商机 ID

@@ -32,10 +32,7 @@ import org.mockito.quality.Strictness;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.ObjectProvider;
 
-/**
- * LLM 上下文压缩器单测（add-context-compression-and-enrichment 任务 2.2/2.3）： 成功路径采用 LLM
- * 输出并计量；失败/空输出/编号不完整/超时四类情形回退规则链； 失败调用也计量（补计量盲点）。
- */
+/** LLM 上下文压缩器单测：成功路径采用 LLM 输出并计量；失败/空输出/编号不完整/超时回退规则链且失败调用同样计量。 */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class LlmContextCompressorTest {

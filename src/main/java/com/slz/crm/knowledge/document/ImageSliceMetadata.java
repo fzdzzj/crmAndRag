@@ -7,16 +7,11 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 图片切片元数据口径（add-kb-image-slice-retrieval 任务 1.3）。
- *
- * <p>切片→图片资产的追溯引用不新增列/不新增资产表：写进既有 {@code document_vector_chunk.extra_metadata_json} 与向量
- * payload（{@code VectorRecord.metadata}），检索期只读 payload 即可回填 {@code SourceReference}。键集在此集中定义，
- * 入库侧（{@link DocumentIngestionSupport}）、清理侧（{@link ImageAssetCleanup}）与检索侧（{@code
- * SourceReferenceFactory}）共用同一口径。
+ * 图片切片元数据口径：复用 {@code document_vector_chunk.extra_metadata_json} 与向量 payload 记录图片资产引用，供入库、清理与检索共用。
  */
 public final class ImageSliceMetadata {
 
-  /** 来源类型取值：图片切片命中（受控解冻登记见 openspec/changes/add-kb-image-slice-retrieval）。 */
+  /** 来源类型取值：图片切片命中。 */
   public static final String SOURCE_TYPE_IMAGE = "IMAGE";
 
   /** 切片行标记：本条切片由 PDF 内嵌图片描述生成。 */

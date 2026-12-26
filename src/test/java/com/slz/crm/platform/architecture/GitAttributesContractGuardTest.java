@@ -15,12 +15,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Git 换行契约静态守卫（卡 P-h）：把「Java 源码在 Git blob 层统一纯 LF」钉进 surefire 门禁。
- *
- * <p>纯 JVM 扫描（零 Docker、零外网），日常 {@code mvn test} 必跑，红绿双向可信。三道闸：① 根 {@code .gitattributes} 必须声明非注释行
- * {@code *.java text eol=lf}；② 既有 {@code *.sh text eol=lf} 与 {@code .githooks/* text eol=lf}
- * 契约不得被覆盖或删除；③ 受控的 {@code *.java} 在索引/blob 层必须全部为 {@code i/lf} ——Windows 工作区因 {@code
- * core.autocrlf=true} 显示 {@code w/crlf} 属正常，此处只锁 blob。
+ * Git 换行契约静态守卫：确保 {@code .gitattributes} 保留 {@code *.java}/{@code *.sh}/{@code .githooks/*} 的纯 LF
+ * 契约，且索引层 {@code *.java} blob 均为 {@code i/lf}。
  */
 class GitAttributesContractGuardTest {
 

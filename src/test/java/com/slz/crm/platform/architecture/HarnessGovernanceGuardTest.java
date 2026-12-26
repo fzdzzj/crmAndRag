@@ -14,14 +14,14 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * 工程治理与工作树规约静态守卫（卡 P-g，回应 2026-09-30 /better-harness 评审 Finding 1 与 Finding 4）： 纯 JVM 文本/文件系统扫描（无
- * Docker 无外网，surefire 日常跑必红必绿都可信），把两条治理约定锁成永久门禁。
+ * 工程治理与工作树规约静态守卫：通过纯 JVM 文件扫描锁定三项工程约束。
  *
- * <p>三道闸：① 根 {@code .gitignore} 必须用 {@code work/*} 收敛 work/ 草稿层，并在其后显式放行正式沉淀 （{@code
- * !work/task-card-*.md}、{@code !work/handoff-*.md}）——放行被删或顺序被调换即红（gitignore 语义是
- * 后出现者覆盖先出现者，顺序本身就是契约）；② 根 {@code AGENTS.md} 必须固化「工作树拓扑与同步纪律」小节， 含权威工作树标记、主协作树标记与未授权禁止 git push
- * 铁律，新会话不再靠口头补课；③ 仓库工作区静态扫描， 禁止出现 {@code *.java.bak} 备份或临时 {@code .class} 编译残留（构建输出与依赖目录
- * target/、build/、 node_modules/、.worktrees/ 及版本库元数据 .git/ 除外）。
+ * <ol>
+ *   <li>根 {@code .gitignore} 须用 {@code work/*} 收敛草稿，并在其后显式放行 {@code !work/task-card-*.md} 与 {@code
+ *       !work/handoff-*.md}；
+ *   <li>根 {@code AGENTS.md} 须保留「工作树拓扑与同步纪律」小节及权威工作树/禁止未授权 {@code git push} 约定；
+ *   <li>仓库工作区禁止残留 {@code *.java.bak} 或临时 {@code .class} 文件（排除构建输出、依赖与并行 worktree 目录）。
+ * </ol>
  */
 class HarnessGovernanceGuardTest {
 

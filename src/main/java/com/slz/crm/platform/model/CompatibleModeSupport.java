@@ -31,11 +31,8 @@ import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
 
 /**
- * compatible-mode 基础设施协作类（tighten-pmd-residual-325 任务 6.4 批A：拆自 {@link ModelProviderImpl}，行为等价）。
- *
- * <p>职责：装配 compatible-mode {@link OpenAiChatModel}（含 sync 路径 RestClient 拦截器注入 enable_thinking 双写）、
- * thinking=true 时的手工 JSON + WebClient SSE 流式通道、SSE chunk 到 {@link ChatResponse} 的解析。 路由决策仍归 {@link
- * ModelProviderImpl}，本类只承载 compatible-mode 协议细节。
+ * compatible-mode 基础设施协作类：负责 RestClient 请求拦截、手工 WebClient SSE 通道与响应解析，路由决策仍归 {@link
+ * ModelProviderImpl}。
  */
 class CompatibleModeSupport {
 

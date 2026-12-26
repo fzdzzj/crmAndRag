@@ -36,7 +36,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
- * multimodal-shared-space 任务 5.1：真 query-by-image 检索路由单测（视觉向量空间与文本空间异构）。
+ * 真 query-by-image 检索路由单测（视觉向量空间与文本空间异构）。
  *
  * <p>覆盖：图片路查 image 集合而非文本集合 / 异构双空间融合（同文档不同切片不误合并）/ 图片路失败降级为纯文本 / 无图片查询向量时图片路零调用。
  */

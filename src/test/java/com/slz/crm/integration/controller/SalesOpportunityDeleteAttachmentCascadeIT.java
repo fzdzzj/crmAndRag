@@ -28,21 +28,15 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.jdbc.Sql;
 
 /**
- * 已关闭商机删除的级联链路真库集成测试（fix-approval-attachment-cascade-dead-edge 任务 1.1/3.1）。
+ * 已关闭商机删除的级联链路真库集成测试。
  *
- * <p><b>缺陷背景</b>：{@code ForeignKeyConfig} 曾声明 SALES_STAGE_APPROVAL_RELATIONS → {@code
- * ApprovalAttachmentEntity#approvalId}，而真库 {@code approval_attachment} 只有多态列 {@code and_id}（配
- * {@code model_name} 判别）、实体只有 {@code andId}；该边从 Wave 0 起不可解析。生产环境 MP {@code TableInfo} 已初始化时，
- * {@code SalesOpportunityServiceImpl#delete} 在 stage=5 闸后必经的 {@code deleteCascade} 递归到该边即抛 {@code
- * ID_NOT_EXISTS}，整个删除事务回滚——已关闭商机删除端点全断。
- *
- * <p><b>本 IT 的证据口径</b>（Testcontainers 真 MySQL + 生产 Flyway/auto-table 真表 + 真实事务）：
+ * <p>{@code ForeignKeyConfig} 已移除指向多态表 {@code approval_attachment} 的无效级联边，附件改由商机删除路径按 {@code
+ * (model_name, and_id)} 显式清理。本 IT 基于 Testcontainers 真 MySQL 与真实事务验证：
  *
  * <ol>
- *   <li>修复后 {@code delete} 成功（修复前此处抛 {@code ID_NOT_EXISTS}，前证见 handoff）；
- *   <li>阶段审批随 {@code deleteCascade} 现行语义物理删除；
- *   <li>目标附件（{@code model_name=approval_attachment}, {@code and_id=审批id}）DB 行物理删 + 磁盘文件删除；
- *   <li>他模型同 {@code and_id} 对照附件（{@code model_name=business_activity}）DB 行与磁盘文件均存活——跨模型误删回归网。
+ *   <li>stage=5 商机 {@code delete} 成功且阶段审批随级联物理删除；
+ *   <li>目标附件（{@code model_name=approval_attachment}, {@code and_id=审批id}）DB 行与磁盘文件均删除；
+ *   <li>他模型同 {@code and_id} 对照附件（{@code model_name=business_activity}）DB 行与磁盘文件保持存活，防止跨模型误删。
  * </ol>
  */
 @DisplayName("已关闭商机删除-阶段审批附件级联")

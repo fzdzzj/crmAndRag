@@ -20,10 +20,7 @@ import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.multipart.MultipartFile;
 
-/**
- * 项目文件的磁盘读写与查询条件构建支持类（tighten-pmd-residual-325 任务 6.3 拆自
- * ProjectFileServiceImpl，行为等价）。纯静态、无状态，basePath 等依赖经参数传入。
- */
+/** 项目文件的磁盘读写与查询条件构建支持类（无状态静态工具）。 */
 @Slf4j
 final class ProjectFileStorageSupport {
 
@@ -181,7 +178,7 @@ final class ProjectFileStorageSupport {
   }
 
   /**
-   * 删除主流程：主动删除分级校验 → 删库 → 删磁盘 → 失败告警（拆自 ProjectFileServiceImpl.doDelete，行为等价）。
+   * 删除主流程：校验上传人或超管权限后先删库再删磁盘，磁盘删除失败记录告警。
    *
    * @param ids 待删除 ID 列表
    * @param entities 待删除实体
@@ -231,7 +228,7 @@ final class ProjectFileStorageSupport {
     log.info("成功删除 {} 个文件", ids.size());
   }
 
-  /** 获取基础URL（拆自 ProjectFileServiceImpl.getBaseUrl，行为等价）。 */
+  /** 获取应用上下文基础 URL。 */
   static String getBaseUrl(jakarta.servlet.http.HttpServletRequest request) {
     String contextPath = request.getContextPath();
     StringBuilder baseUrl = new StringBuilder();

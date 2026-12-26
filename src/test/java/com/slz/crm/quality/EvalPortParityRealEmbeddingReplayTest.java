@@ -49,21 +49,8 @@ import org.springframework.mock.env.MockEnvironment;
 import reactor.core.publisher.Flux;
 
 /**
- * 评测端口生产化 · 真嵌入重放（eval-port-production-parity，opt-in 唯一花钱动作）。
- *
- * <p>判据 R3/R4/R8 与决策 D4 见 {@code openspec/changes/eval-port-production-parity/proposal.md}。
- *
- * <ul>
- *   <li><b>默认零外呼（R3）</b>：只有显式 {@code RAG_BENCHMARK_REAL=1} 且存在 {@code DASHSCOPE_API_KEY} 时才进入
- *       {@code replayOnceWhenOptedIn}（否则 assumeTrue 跳过）；预算推导用例永远只跑本地伪向量，零调用。
- *   <li><b>预算硬帽（R4/D4）</b>：真跑前打印「调用次数 = 查询侧 embed（干跑实测）× fixture 全量切片数，token 估算 × 单价来源」，并在
- *       <b>第一次调用之前</b> 硬检查；超帽 ⇒ 抛错终止，不许「先跑几条看看」。
- *   <li><b>只跑一次</b>：调用数必须与计划数逐次相等（{@link CountingProvider} 在超计划时立刻抛错）。
- *   <li><b>通道</b>：生产 {@code ModelProvider#embed} 外包一层计数 + 硬帽；{@code chat} 走确定性桩（查询改写不产生 LLM
- *       外呼），因此花钱动作只有 embed。
- *   <li><b>入锚</b>：写模式（{@code -Deval.port.parity.write=true}）下把实测台账回填进 {@code
- *       docs/rag-quality/eval-port-parity-v1.json} 的 {@code binary} 段；生成器再生成时原样保留该段。
- * </ul>
+ * 评测端口真嵌入重放（需显式 {@code RAG_BENCHMARK_REAL=1} 与 API Key opt-in，写模式开关 {@code
+ * -Deval.port.parity.write=true}）：在首次调用前完成预算硬帽校验并记录真实嵌入对比。
  */
 class EvalPortParityRealEmbeddingReplayTest {
 

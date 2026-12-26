@@ -5,25 +5,15 @@ import java.util.Map;
 import org.springframework.ai.tool.ToolCallback;
 
 /**
- * 中立模型调用选项（修正轮2+3：thinking/temperature/maxTokens/toolCallbacks）。
- *
- * <p>为什么需要本类：{@code ModelProviderImpl.withStreamUsage/withModel} 的 else 分支对非 {@code
- * OpenAiChatOptions} 入参只保留 model、丢弃其余， 且 compatible-mode 的 {@code enable_thinking} 无承载位。 Lane C
- * 改用本类传递 thinking/temperature/toolCallbacks 等参数， 实现（base）负责翻译到当前 provider 的对应协议字段。
- *
- * <p>修正轮3：新增 toolCallbacks/toolContext，工具调用走 Spring AI 执行环 （{@code ChatModel.call/stream} 自带 tool
- * loop，不再绕过 ModelProvider）。
- *
- * <p>调用方不应传 provider 专有 options（如 {@code DashScopeChatOptions}）， 一律通过本类 + {@code extra} 传递，provider
- * 差异由实现封装。
+ * 中立模型调用选项：统一向各 provider 实现传递思考模式、采样参数与工具回调，避免调用方依赖专有 options。
  *
  * @param model 覆盖默认模型名（null = 用配置默认）
- * @param thinking 是否开启思维链（DashScope compatible-mode 映射为 enable_thinking）
+ * @param thinking 是否开启思维链（DashScope 兼容模式映射为 enable_thinking）
  * @param temperature 采样温度（null = 用模型默认）
  * @param maxTokens 最大输出 token 数（null = 不限制）
- * @param toolCallbacks 工具回调列表（Spring AI ToolCallback，修正轮3；null/空 = 无工具）
- * @param toolContext 工具执行上下文（Spring AI toolContext，修正轮3；null = 无）
- * @param extra 透传到 provider 的额外键值对（provider 专有，实现方自行映射）
+ * @param toolCallbacks 工具回调列表（null/空 = 无工具）
+ * @param toolContext 工具执行上下文（null = 无）
+ * @param extra 透传到 provider 的额外键值对
  */
 public record ModelCallOptions(
     String model,

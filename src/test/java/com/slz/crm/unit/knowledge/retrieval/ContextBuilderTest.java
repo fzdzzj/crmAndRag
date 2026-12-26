@@ -26,10 +26,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.ObjectProvider;
 
-/**
- * ContextBuilder 邻居拼装单测（add-context-compression-and-enrichment 任务 1.1/1.3/1.4）：
- * 前/后邻居拼装、首末块与跨文档边界、开关关闭回退升级前行为、DB 异常降级、同页优先。
- */
+/** ContextBuilder 邻居拼装单测：前/后邻居拼装、首末块与跨文档边界、开关关闭回退行为、DB 异常降级、同页优先。 */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class ContextBuilderTest {

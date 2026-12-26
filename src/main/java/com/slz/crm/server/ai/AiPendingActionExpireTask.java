@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
-// test-hygiene 任务 2.1：测试环境隔离，生产默认开（matchIfMissing=true 保证未配置时照常调度）
+// 测试环境可关闭定时调度，生产默认开启（matchIfMissing=true）
 @ConditionalOnProperty(
     name = "crm.ai.scheduled-enabled",
     havingValue = "true",

@@ -14,20 +14,15 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 
 /**
- * 真启动链 Fail-Fast 验证（TASK-10 AC1）。
+ * 真启动链 Fail-Fast 验证。
  *
  * <p>用 {@link SpringApplicationBuilder} 拉起完整应用（与 {@code mvn spring-boot:run} 同一条装配链），
- * 把向量库指向一个必然拒绝连接的端口，断言：
+ * 把向量库指向必然拒绝连接的端口，断言启动在上下文 refresh 期失败且原因指名 "Qdrant 向量库不可达"。
  *
- * <ul>
- *   <li>启动以失败收场，且失败原因指名 "Qdrant 向量库不可达" —— 不是下游运行期的静默降级；
- *   <li>失败发生在上下文 refresh 期（{@code @PostConstruct}），Web 服务从未起来，进程不会带病对外服务。
- * </ul>
- *
- * <p>{@code knowledge.qdrant.initialize-on-startup=false} 是为了把断言锁定在本次新增的 Fail-Fast 探测上： Qdrant
- * 集合初始化里 已有的 3 次指数退避重试（属禁改清单外的 Lane B 代码）最坏可达数十秒， 若开着会把"探测被截断"的耗时归因混进既有多次重试。 单次依赖 ≤3s 的时间预算由 {@code
+ * <p>{@code knowledge.qdrant.initialize-on-startup=false} 将验证锁定在 Fail-Fast 探测本身，避免与集合初始化的
+ * 指数退避重试混淆耗时；单次依赖 ≤3s 的时间预算由 {@code
  * FailFastValidatorTest#shouldCutOffHangingProbeWithinTimeoutBudget} 与 {@code
- * scripts/fail-fast-gate.sh} 分别按 JVM 口径和进程口径守住，本类只守"归因正确 + 不挂死"。
+ * scripts/fail-fast-gate.sh} 分别守护。
  */
 class FailFastIntegrationIT {
 

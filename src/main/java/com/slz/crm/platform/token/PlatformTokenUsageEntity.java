@@ -8,11 +8,7 @@ import com.slz.crm.platform.contract.TokenUsageType;
 import java.time.LocalDateTime;
 import lombok.Data;
 
-/**
- * AI 模型调用 token 计量明细。
- *
- * <p>B/C 产数，Lane D 持久化与聚合。失败调用也要落库，便于核算重试成本。
- */
+/** AI 模型调用 token 计量明细；失败调用亦落库以便核算重试成本。 */
 @Data
 @TableName("platform_token_usage")
 public class PlatformTokenUsageEntity {

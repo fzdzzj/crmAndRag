@@ -86,7 +86,7 @@ class ImageCrossModalBenchmarkIT {
   private static final ObjectMapper MAPPER =
       new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
 
-  /** 真跑 opt-in 键（沿用 multimodal-shared-space 的同一枚键，不新增）。 */
+  /** 真跑 opt-in 环境变量键。 */
   static final String OPT_IN_ENV = "RAG_VISION_EMBED_REAL";
 
   /** compatible-mode 端点（与 {@code CustomerRetrievalBenchmarkIT} 相同的装配方式）。 */

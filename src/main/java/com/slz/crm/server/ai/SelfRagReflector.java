@@ -3,14 +3,10 @@ package com.slz.crm.server.ai;
 import com.slz.crm.platform.contract.SourceReference;
 import java.util.List;
 
-/**
- * Self-RAG 生成侧反思器抽象（add-self-rag-reflection 任务 1.1）。
- *
- * <p>挂点：流式收尾 references 组装前；触发前提 retrieval.hasSources()。
- */
+/** Self-RAG 生成侧反思器抽象，挂载于流式收尾 {@code references} 组装前且仅在有检索来源时触发。 */
 public interface SelfRagReflector {
 
-  /** 尾注标注软降级文本（D2 拍板）：当有无据断言/引用被剥除时追加，硬拒答语义仍归 D16。 */
+  /** 无据断言或引用被剥除时追加的软降级尾注文本。 */
   String UNSUPPORTED_CLAIM_NOTE = "\n\n（未获知识库直接支持）";
 
   /**

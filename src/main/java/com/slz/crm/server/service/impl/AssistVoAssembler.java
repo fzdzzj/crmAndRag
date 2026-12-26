@@ -14,11 +14,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/**
- * 协助实体 → VO 装配（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>归属：按业务记录批量查询、待我协助分页、我发起的协助分页三处的同一段映射（拆分前是逐字重复的两份代码块）。 只读，不写库、不带事务注解、不新开事务。批量查用户与部门，避免 N+1。
- */
+/** 协助实体到 VO 的只读装配器，批量查询用户与部门以避免 N+1。 */
 class AssistVoAssembler {
 
   private final UserMapper userMapper;

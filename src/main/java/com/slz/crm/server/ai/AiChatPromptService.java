@@ -40,7 +40,7 @@ public class AiChatPromptService {
   private static final String SYSTEM_PROMPT_TEMPLATE_CODE = "aichat-system-prompt";
   private static final String TITLE_PROMPT_TEMPLATE_CODE = "aichat-session-title";
 
-  /** 会话标题结果侧最大长度（add-ai-customer-360-insight 任务 3.2：提案 4~12 字口径的 12 字上限）。 */
+  /** 会话标题结果侧最大长度（与提示词冻结的 4~12 字上限对齐）。 */
   private static final int MAX_TITLE_LENGTH = 12;
 
   @Autowired private AiProperties aiProperties;
@@ -54,14 +54,11 @@ public class AiChatPromptService {
   /** 短问改写只影响检索/模型输入，不改变 ai_message 中的用户原文。 */
   @Autowired private AiShortQuestionRewriter shortQuestionRewriter;
 
-  /**
-   * 内容安全闸（wire-built-unfinished-infra 任务 1.2）：组装进模型上下文前对用户输入 evaluate+wrap； 生产 bean 恒在，手工装配单测可缺席 →
-   * 组装空跳过。
-   */
+  /** 内容安全闸：组装模型上下文前对用户输入做评估与包装；单测未装配时跳过。 */
   @Autowired(required = false)
   private ContentSecurityService contentSecurityService;
 
-  /** 提示词模板服务：运行时模板态渲染入口；渲染异常时回退类路径静态文本（aichat-prompt-template-integration 任务 2.1）。 */
+  /** 提示词模板服务：运行时渲染入口，渲染异常时回退类路径静态文本。 */
   @Autowired(required = false)
   private PromptTemplateService promptTemplateService;
 
@@ -73,7 +70,7 @@ public class AiChatPromptService {
   private String titlePrompt;
   private String promptVersion;
 
-  /** 最近一次系统提示词构建的生效来源（模板态/回退态），供流终观测面读取（任务 2.3 / D6）。 */
+  /** 最近一次系统提示词构建的生效来源（模板态或回退态），供流终观测面读取。 */
   private PromptSource promptSource = PromptSource.FALLBACK;
 
   @PostConstruct
@@ -89,10 +86,7 @@ public class AiChatPromptService {
     promptVersion = sha256Prefix(systemPrompt);
   }
 
-  /**
-   * 单轮准备（add-customer-semantic-retrieval 任务 3.2）：记忆读取与短问改写一次完成，
-   * 供检索（rewrittenQuery）与消息组装（memory/clarify）两段复用，消除旧 buildMessages 内联链与检索 query 取值的耦合。
-   */
+  /** 一次完成记忆读取与短问改写，供检索与消息组装两段复用。 */
   public PreparedTurn prepareTurn(Long sessionId, String message) {
     AiConversationMemoryEntity memory =
         conversationMemoryService == null
@@ -103,12 +97,7 @@ public class AiChatPromptService {
     return new PreparedTurn(sessionId, memory, rewritten.clarifyRequired(), rewritten.query());
   }
 
-  /**
-   * 消息组装（任务 3.2/3.3）：system prompt（含检索上下文注入判定）→ 历史 → 本轮用户消息（改写后）→ 预算裁剪。
-   *
-   * <p>{@code retrievalContextInjected}=true 表示检索上下文已随槽位注入 system prompt（任务 3.3）， 调用方不再追加检索
-   * SystemMessage；false 表示走旧追加路径（回退态/无标记模板），由调用方按旧方式插入 SystemMessage（逐字节同旧行为）。
-   */
+  /** 组装对话消息列表并在超限时裁剪最旧历史；{@code retrievalContextInjected} 为 false 时由调用方追加检索 SystemMessage。 */
   public PreparedMessages buildMessages(
       Long sessionId, PreparedTurn prepared, String retrievalContext) {
     SystemPromptBuild build =
@@ -125,28 +114,20 @@ public class AiChatPromptService {
     return new PreparedMessages(applyPromptBudget(messages), injected);
   }
 
-  /** 系统提示词构建结果（任务 3.3）：{@code slotInjected}=true 表示检索上下文已随槽位注入成品提示词。 */
+  /** 系统提示词构建结果：{@code slotInjected}=true 表示检索上下文已随槽位注入成品提示词。 */
   record SystemPromptBuild(String prompt, boolean slotInjected) {}
 
-  /** 单轮准备结果（任务 3.2）：memory/clarifyRequired 供系统提示词组装，rewrittenQuery 供检索与用户消息。 */
+  /** 单轮准备结果：携带记忆上下文与改写后的检索问句。 */
   public record PreparedTurn(
       Long sessionId,
       AiConversationMemoryEntity memory,
       boolean clarifyRequired,
       String rewrittenQuery) {}
 
-  /**
-   * 消息组装结果（任务 3.3）：{@code retrievalContextInjected}=true 表示检索上下文已随槽位注入系统提示词， 调用方不再以 SystemMessage
-   * 方式插入检索上下文。
-   */
+  /** 消息组装结果：{@code retrievalContextInjected}=true 时调用方不再额外追加检索 SystemMessage。 */
   public record PreparedMessages(List<Message> messages, boolean retrievalContextInjected) {}
 
-  /**
-   * 将持久记忆注入系统提示词；加工品缺失时不改变原 system prompt（add-prompt-template-slots 任务 2.1/2.3）。
-   *
-   * <p><b>双模式运行时判定</b>：生效骨架含任一 {@code {{#slot:}} 标记 → 注入模式——组装 slots 四件 map 交由 render 链替换（停用
-   * 尾部追加）；无标记（含回退静态文本）→ 旧追加路径逐字节保留。任一异常均按既有 WARN+回退链兜底。
-   */
+  /** 构建系统提示词：生效骨架含 {@code {{#slot:}} 标记时走槽位注入，否则回退尾部追加。 */
   private SystemPromptBuild buildSystemPrompt(
       AiConversationMemoryEntity memory, boolean clarifyRequired, String retrievalContext) {
     String skeleton = resolveSystemSkeleton();
@@ -163,12 +144,7 @@ public class AiChatPromptService {
     return result;
   }
 
-  /**
-   * 注入模式：把动态段四件（当前意图/已确认事实/历史摘要/澄清）组装为 slots 键值表再经 render 链替换槽位标记，输出整段成品提示词。
-   *
-   * <p>promptVersion 口径不动——由 {@link #resolveSystemSkeleton} 记录生效骨架 sha256（含标记文本、不含 slot 值，D7）； 注入
-   * render 任何异常 WARN 后回退静态 + 旧追加路径（不断聊天主链路）。
-   */
+  /** 槽位注入渲染：失败时 WARN 并回退静态文本与旧追加路径，不阻断对话主链路。 */
   private SystemPromptBuild renderInjectSlots(
       AiConversationMemoryEntity memory,
       boolean clarifyRequired,
@@ -202,7 +178,7 @@ public class AiChatPromptService {
     return result;
   }
 
-  /** 取本次生效的系统提示词骨架：模板态 render 优先，任何异常回退启动期静态文本（aichat-prompt-template-integration 任务 2.1）。 */
+  /** 取本次生效的系统提示词骨架：模板渲染优先，异常回退类路径静态文本。 */
   private String resolveSystemSkeleton() {
     String templateContent = renderTemplateContent(SYSTEM_PROMPT_TEMPLATE_CODE, null);
     String effective = templateContent == null ? systemPrompt : templateContent;
@@ -211,20 +187,18 @@ public class AiChatPromptService {
     return effective;
   }
 
-  /** 取本次生效的标题提示词：模板态 render 优先，异常回退启动期静态文本（任务 2.2）。 */
+  /** 取本次生效的标题提示词：模板渲染优先，异常回退类路径静态文本。 */
   private String resolveTitlePrompt() {
     String templateContent = renderTemplateContent(TITLE_PROMPT_TEMPLATE_CODE, null);
     return templateContent == null ? titlePrompt : templateContent;
   }
 
   /**
-   * 调用模板服务渲染骨架（任务 2.1/2.2 + add-prompt-template-slots 任务 2.1）。
+   * 调用模板服务渲染骨架；模板不可用或异常时 WARN 返回 null 由调用方回退静态文本。
    *
-   * <p>回退链红线：模板不存在/停用/变量拒绝/任何运行时异常，一律 WARN 后返回 null 交由调用方回退静态文本，
-   * 绝不让模板态异常中断聊天主链路（D2）。本卡零变量，variables 固定为空表；{@code slots} 为 null 时不替换槽位标记（供注入模式 判定），非 null
-   * 时执行槽位注入。
+   * <p>{@code slots} 为 null 时保留槽位标记（供注入模式判定），非 null 时执行槽位注入。
    */
-  @SuppressWarnings("PMD.AvoidCatchingGenericException") // 模板态任何异常都必须回退静态文本，不断聊天主链路（D2）
+  @SuppressWarnings("PMD.AvoidCatchingGenericException") // 模板渲染任何异常都必须回退静态文本，不阻断对话主链路
   private String renderTemplateContent(String code, Map<String, String> slots) {
     String content = null;
     if (promptTemplateService != null) {
@@ -247,12 +221,7 @@ public class AiChatPromptService {
     return content;
   }
 
-  /**
-   * 按最终生效骨架刷新 promptVersion 与生效来源（任务 2.3 / D5 / D6）。
-   *
-   * <p>口径：promptVersion 始终取最终生效内容的 sha256 前 8 字节——模板被编辑后每次 render 都用实际生效骨架重算， 不做惰性单值缓存，避免版本滞后（D5
-   * 最小侵入方案：在构建点即时重算）。
-   */
+  /** 按每次实际生效骨架重算 sha256 前 8 字节作为 promptVersion，避免模板编辑后版本滞后。 */
   private void applyEffectiveSource(String skeleton, PromptSource source) {
     this.promptVersion = sha256Prefix(skeleton);
     this.promptSource = source;
@@ -287,11 +256,10 @@ public class AiChatPromptService {
   }
 
   /**
-   * 标题长度夹紧（add-ai-customer-360-insight 任务 3.2）：结果侧强制 ≤ {@value #MAX_TITLE_LENGTH} 字， 与提案 "4~12
-   * 字简洁业务标题"口径对齐（提示词模板与迁移种子逐字节冻结，故在结果侧收口；不足 4 字不臆造补字）。
+   * 结果侧截断会话标题至 {@value #MAX_TITLE_LENGTH} 字以内（不足 4 字不补字）。
    *
    * @param title 模型输出标题（已去除思维链标记并 trim）
-   * @return 夹紧后的标题；null 原样返回
+   * @return 截断后的标题；null 原样返回
    */
   static String clampTitleLength(String title) {
     String result = title;
@@ -305,12 +273,12 @@ public class AiChatPromptService {
     return promptVersion;
   }
 
-  /** 最近一次系统提示词构建的生效来源：TEMPLATE=模板态命中 / FALLBACK=回退静态文本（任务 2.3 / D6）。 */
+  /** 最近一次系统提示词构建的生效来源（模板态或回退态）。 */
   public PromptSource getPromptSource() {
     return promptSource;
   }
 
-  /** 提示词生效来源枚举（任务 2.3 / D6）：模板态（render 成功）或回退态（类路径静态文本）。 */
+  /** 提示词生效来源枚举：模板态或回退静态文本。 */
   public enum PromptSource {
     TEMPLATE,
     FALLBACK

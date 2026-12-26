@@ -26,19 +26,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 图像近重复真值评测的唯一生成/断言入口（query-relevance-truth G2 任务 2.2.1~2.3.3）。
- *
- * <p><b>唯一写入口</b>：只有 {@code -Dnear.dup.truth.write=true} 时才写 {@code
- * docs/rag-quality/image-near-dup-truth-v1.json}；默认模式复算后<b>只断言不写</b>，且与已提交锚<b>逐字节相等</b>。
- *
- * <p><b>口径复用（T2）</b>：逐 floor 把三类用例喂给既有 {@code RagQualityEvaluator}（零改动），recall 全部出自其既有公式； {@code
- * contaminationAtK = 1 − mean(recallAtK over 负例A)}——expected 为空时 evaluator 的诚实空判（top-k
- * 空=1/非空=0）即正确拒答率， 污染率是其补数，<b>纯派生量</b>，不是新评测口径。
- *
- * <p><b>T4 结构性自检</b>：本套件 120 个正例的 {@code recallAtK} 必须与上一卡锚同 floor 的 {@code R(f)} 相等（同一 120 对、同一
- * floor 判定的两条独立路径），任一不等即红并报告两侧数字，<b>禁「取其一」</b>（proposal §5：停 G2 并上报）。
- *
- * <p><b>零外呼</b>：得分取自已提交校准锚的逐对余弦（历史真跑产物），不重新 embedding、不调模型接口、不读环境变量、不读 {@code .env}。
+ * 图像近重复真值评测生成与逐字节复算测试（零外呼，写模式开关 {@code -Dnear.dup.truth.write=true}）：复用 {@link RagQualityEvaluator}
+ * 计算正负例召回与污染率，并校验正例 {@code recallAtK} 与交换率锚 {@code R(f)} 一致。
  */
 class ImageNearDuplicateTruthEvaluationTest {
 

@@ -17,21 +17,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 卡 34 · near-dup-oq1-attribution 守卫（零外呼；判据 R0–R8 见 {@code
- * openspec/changes/near-dup-oq1-attribution/proposal.md}）。
- *
- * <p>本类只读卡 32/33 的冻结锚（不得改动一字）、结论锚 {@code docs/rag-quality/near-dup-oq1-attribution-v1.json} + 同名
- * md、以及三处生产源码字面。它不生成任何文件、不跑检索、 不启动 Spring 上下文。
- *
- * <ul>
- *   <li><b>R1</b>：三处代码事实逐处 grep（片段一字不差、行号实算、恰出现 1 次）；{@code DEFAULT_IMAGE_ROUTE_WEIGHT} 字面 = 0.30；
- *   <li><b>R2</b>：逐条反算 {@code r = δ / (0.30 × (1 − w))}，断言 {@code r ∈ [0,1]} 与 {@code δ = 0 ⇔ r =
- *       0}；
- *   <li><b>R3</b>：4 条零位移事件的空操作算式逐条复算；
- *   <li><b>R4/R5</b>：三档齐备且互不越级、一致性检查不升级、{@code verdict} 取值合法；
- *   <li><b>R6</b>：上游两锚 SHA-256 实算、锚纯 LF、md ≤40 行、埋点方案 {@code executed = false}；
- *   <li><b>R0</b>：静态扫描分析类源码，禁 Spring / 禁真 provider / 禁 {@code *_REAL} opt-in。
- * </ul>
+ * {@code near-dup-oq1-attribution-v1} 锚守卫（只读，零外呼）：校验三处源码字面与行号、{@code r} 反算恒等式、三档结论分界及上游 SHA 与纯 LF
+ * 约束。
  */
 class NearDupOq1AttributionGuardTest {
 

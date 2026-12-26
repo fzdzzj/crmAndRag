@@ -1,25 +1,6 @@
 package com.slz.crm.platform.contract;
 
-/**
- * 用户身份快照的线程内持有器 + 跨线程传播工具（跨 lane 冻结契约）。
- *
- * <p>为什么单独抽一个 Holder：CRM 现有 {@code BaseUnit.threadLocal} 存的是 {@code RoleAO} 且只有 id/roleId，没有
- * deptId，也无法表达“异步任务里身份是谁”。 契约层必须提供统一的取用/清理/传播语义，否则各 lane 会各自复制 ThreadLocal，出现越权或内存泄漏。
- *
- * <p>传播语义（异步快照传播）：
- *
- * <ul>
- *   <li>{@link #current()}：当前线程内的快照；无身份返回 {@code null}（匿名已被 D8 移除， 调用方应当抛 {@code
- *       UNAUTHORIZED}，而不是伪造身份）；
- *   <li>{@link #require()}：与 {@link #current()} 相同但空值直接抛 {@link IllegalStateException}，
- *       用于“必须登录才能继续”的代码路径；
- *   <li>{@link #runWith(UserContext, Runnable)} / {@link #callWith(UserContext, Supplier)}：
- *       在提交到线程池前捕获快照，在任务线程内恢复；
- *   <li>{@link #clear()}：请求结束（含异常路径）必须调用，防止线程池复用导致身份串号。
- * </ul>
- *
- * <p>线程安全：{@code ThreadLocal} 只在本线程可见；复用线程池时 MUST 在 finally 里 {@link #clear()}。
- */
+/** 用户身份快照的线程内持有器与跨线程传播工具，统一提供含 {@code deptId} 的身份取用、异步传播与清理语义，避免线程复用串号。 */
 public final class UserContextHolder {
 
   private static final ThreadLocal<UserContext> HOLDER = new ThreadLocal<>();
@@ -35,10 +16,9 @@ public final class UserContextHolder {
   }
 
   /**
-   * 取当前身份，空则失败（fail-fast）。
+   * 取当前身份，缺失时抛 {@link IllegalStateException}。
    *
    * @return 当前线程的身份快照
-   * @throws IllegalStateException 匿名调用（D8 已移除匿名链路，此处视为程序缺陷）
    */
   public static UserContext require() {
     UserContext context = current();

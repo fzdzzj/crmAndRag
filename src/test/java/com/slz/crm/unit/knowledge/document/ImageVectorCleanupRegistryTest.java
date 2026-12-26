@@ -14,7 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * multimodal-shared-space 任务 5.1：image 集合清除钩子单测。
+ * image 集合清除钩子单测。
  *
  * <p>覆盖：未装配时零调用（默认行为零变化）/ 装配后按 documentId 真清（与文本同口径）/ 依赖异常只降级不抛。
  */

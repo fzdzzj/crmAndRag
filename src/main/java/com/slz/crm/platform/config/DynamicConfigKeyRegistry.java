@@ -10,25 +10,9 @@ import java.util.Set;
 import org.springframework.stereotype.Component;
 
 /**
- * 动态配置键注册表：平台已知配置键的“schema 唯一来源”（校验护栏）。
+ * 动态配置键注册表：平台已知配置键的 schema 唯一来源，提供参数校验与管理端展示定义。
  *
- * <p>覆盖 spec-delta（D10）优先纳入的动态配置范围：提示词、限流与配额阈值、检索 topK/阈值/分块参数、strict-KB 空匹配兜底开关（D16）、 意图类目与关键词 /
- * intent-filter-enabled（D17）、图片缓存上限（D13）、业务功能开关； register-rag-retrieval-dynamic-keys（2026-09-25）补登记
- * 11 个检索管线键； register-rag-context-query-dynamic-keys（2026-09-25）扩 {@code rag.context}/{@code
- * rag.chunking}/ {@code rag.query} 三命名空间并登记 13 个检索周边键（默认值 = 各消费点代码内联缺省）。
- * wire-circuit-per-dependency-override 任务 2：在 {@code platform.resilience} 命名空间下为五依赖
- * （model-chat/model-embed/model-vision/vector-qdrant/storage-minio）追加 10 个按依赖名覆盖熔断参数键。
- * wire-built-unfinished-infra（2026-10-17）：{@code ai.model.*} 六键全仓零消费，整族摘除（模型选择走静态绑定）。
- *
- * <p>命名空间约定（任务 16 起五命名空间，2026-09-25 扩为八个，wire-circuit-dynamic-config
- * 扩为九个，wire-ingestion-recovery-replay 扩为十个，add-self-rag-reflection 扩为十一个）：{@code ai.prompt}/{@code
- * ai.model}/{@code rag.retrieval}/{@code rag.context}/{@code rag.chunking}/{@code rag.query}/{@code
- * rag.intent}/{@code business}/{@code platform.resilience}/{@code rag.ingest}/{@code
- * rag.generation}；每个键 = 命名空间 + '.' + 键名。
- *
- * <p>敏感值说明：密钥/凭据按 D10 边界仍走环境变量（静态），本域原则上不注册敏感键； {@code sensitive} 标记与掩码逻辑完整保留，供将来确需运行期调整的半敏感参数使用。
- *
- * <p>线程安全：注册表启动期一次性构建、之后只读，天然线程安全。
+ * <p>密钥/凭据仍走环境变量，本表只注册可调策略参数；启动期一次性构建并只读，天然线程安全。
  */
 @Component
 public class DynamicConfigKeyRegistry {
@@ -36,7 +20,7 @@ public class DynamicConfigKeyRegistry {
   /** 键 → 定义，保序（管理端列表按注册顺序展示） */
   private final Map<String, ConfigKeyDefinition> definitions = new LinkedHashMap<>();
 
-  /** 官方命名空间白名单（add-self-rag-reflection 任务 3.1：扩为十一个） */
+  /** 官方命名空间白名单 */
   public static final Set<String> NAMESPACES =
       Set.of(
           "ai.prompt",
@@ -152,13 +136,9 @@ public class DynamicConfigKeyRegistry {
             false,
             20000),
 
-        // wire-built-unfinished-infra 任务 1.2（2026-10-17）：ai.model.*
-        // 六键（provider/chatModel/visionModel/
-        // embeddingModel/temperature/maxTokens）为全仓零消费死键，已整族摘除——模型选择只走静态绑定
-        // platform.ai.model.*（ModelProviderProperties），动态配置不再登记「运营改了静默不生效」的幻觉键；
-        // "ai.model" 命名空间保留于 NAMESPACES 白名单（V6 DDL 约定沿用，供未来动态桥接复用）。
+        // "ai.model" 命名空间保留于白名单以兼容既有 DDL；模型选择走静态配置 platform.ai.model.*
 
-        // ---------------- business.*：限流 / 配额阈值（Lane D 消费） ----------------
+        // ---------------- business.*：限流 / 配额阈值 ----------------
         def(
             objectMapper,
             "business.rateLimit.perMinute",
@@ -184,7 +164,7 @@ public class DynamicConfigKeyRegistry {
             false,
             100),
 
-        // ---------------- rag.retrieval.*：检索 / 分块参数 + strict-KB（D16） ----------------
+        // ---------------- rag.retrieval.*：检索 / 分块 / 兜底开关 ----------------
         def(
             objectMapper,
             "rag.retrieval.topK",
@@ -259,7 +239,7 @@ public class DynamicConfigKeyRegistry {
             Set.of(),
             false,
             100),
-        // add-vision-pdf-ingest-pilot 任务 2.2：图像 PDF 视觉转写试点（默认关）
+        // 图像 PDF 视觉转写（默认关）
         def(
             objectMapper,
             "rag.retrieval.vision-pdf.enabled",
@@ -298,7 +278,7 @@ public class DynamicConfigKeyRegistry {
             false,
             100),
 
-        // add-kb-image-slice-retrieval 任务 1.4：PDF 内嵌图片切片摄取（方案 B 文本降维，默认关）
+        // PDF 内嵌图片文本降维切片摄取（默认关）
         def(
             objectMapper,
             "rag.retrieval.image-slice-ingest.enabled",
@@ -337,7 +317,7 @@ public class DynamicConfigKeyRegistry {
             false,
             100),
 
-        // multimodal-shared-space 任务 3.1：真视觉向量摄取（方案 A，与上面方案 B 的文本降维描述切片并行；默认关 = 零真外呼零落盘）
+        // 图片真视觉向量摄取（默认关，独立 image 集合）
         def(
             objectMapper,
             "rag.retrieval.image-vector-ingest.enabled",
@@ -352,8 +332,7 @@ public class DynamicConfigKeyRegistry {
             false,
             100),
 
-        // fix-citation-threshold-config 任务 1.3：引用对齐三阈值动态化（默认值 = CitationAligner 现三个常量，
-        // 消费侧 CitationThresholdsResolver 实时读取；未配置/非法/越界逐键回落默认，行为与升级前逐字节等价）。
+        // 引用对齐三阈值（未配置或越界时按默认值回落）
         def(
             objectMapper,
             "rag.retrieval.citation.keepMin",
@@ -532,9 +511,7 @@ public class DynamicConfigKeyRegistry {
             false,
             100),
 
-        // image-retrieval-threshold-gate 任务 1.1：图像路同图判别阈值独立成键（不再复用文本 rag.retrieval.minScore）。
-        // 默认值 = 定标锚 docs/rag-quality/image-threshold-calibration-v1.json 的 recommendedThreshold
-        // 0.9944。
+        // 图像路同图判别阈值（独立于文本 minScore）
         def(
             objectMapper,
             "rag.retrieval.image-similarity-threshold",
@@ -728,7 +705,7 @@ public class DynamicConfigKeyRegistry {
             false,
             100),
 
-        // ---------------- rag.intent.*：意图类目与关键词（D17） ----------------
+        // ---------------- rag.intent.*：意图类目与关键词 ----------------
         def(
             objectMapper,
             "rag.intent.filterEnabled",
@@ -821,8 +798,7 @@ public class DynamicConfigKeyRegistry {
             false,
             100),
 
-        // ---------------- platform.resilience.*：依赖熔断治理（wire-circuit-dynamic-config 任务 3）
-        // ----------------
+        // ---------------- platform.resilience.*：依赖熔断治理 ----------------
         def(
             objectMapper,
             "platform.resilience.failure-threshold",
@@ -847,9 +823,7 @@ public class DynamicConfigKeyRegistry {
             Set.of(),
             false,
             100),
-        // wire-circuit-per-dependency-override 任务 2：按依赖名覆盖熔断参数，五依赖 × 2 参数 = 10 平键。
-        // 范围与全局键一致（threshold 1~1000 / open-duration-ms 0~86400000）；注册默认值 = 全局默认（5/30000，
-        // 仅管理与展示用）；未配置/非法/越界时逐级回落全局键与默认值（见 ResilienceConfigResolver 解析链）。
+        // 按依赖名覆盖熔断参数（未配置或越界时逐级回落全局键与默认值）
         def(
             objectMapper,
             "platform.resilience.failure-threshold.model-chat",
@@ -981,8 +955,7 @@ public class DynamicConfigKeyRegistry {
             false,
             100),
 
-        // ---------------- rag.ingest.*：摄取恢复重放（wire-ingestion-recovery-replay 任务 3）
-        // ----------------
+        // ---------------- rag.ingest.*：摄取恢复重放 ----------------
         def(
             objectMapper,
             "rag.ingest.replay-enabled",
@@ -1009,8 +982,7 @@ public class DynamicConfigKeyRegistry {
             false,
             100),
 
-        // ---------------- rag.generation.*：生成侧 Self-RAG 反思（add-self-rag-reflection 任务 3.1）
-        // ----------------
+        // ---------------- rag.generation.*：生成侧 Self-RAG 反思 ----------------
         def(
             objectMapper,
             "rag.generation.selfrag.mode",

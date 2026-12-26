@@ -1,9 +1,7 @@
 package com.slz.crm.platform.resilience;
 
 /**
- * 依赖失败后的业务恢复策略。
- *
- * <p>Lane B 可实现该接口把上传文件映射为 PENDING/FAILED；Lane D 不持有知识库实体， 因此用泛型隔离治理语义与业务模型。
+ * 依赖失败后的泛型恢复策略接口，用于隔离平台治理语义与具体业务实体模型。
  *
  * @param <T> 业务目标对象（如上传文件实体）
  * @param <R> 恢复动作结果或状态

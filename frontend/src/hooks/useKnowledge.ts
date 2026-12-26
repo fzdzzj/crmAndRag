@@ -13,7 +13,7 @@ import {
   postKnowledgeAdminSyncByEntity,
 } from '@/api/axios/sdk.gen.ts';
 
-// Types matching backend (from proposal + controller + openapi sync)
+// 后端知识库接口类型定义
 export interface KnowledgeBaseVO {
   id: number;
   name: string;

@@ -5,7 +5,7 @@
  * - `src/main/java/com/slz/crm/common/enumeration/ErrorCode.java`（业务域，含 i18n messageKey）
  * - `src/main/java/com/slz/crm/platform/contract/PlatformErrorCode.java`（平台域，96xxx）
  *
- * 两侧漂移由 `src/test/java/com/slz/crm/contract/ErrorCodeMapParityTest.java` 在 CI 阶段 1 拦截；
+ * 两侧漂移由 `ErrorCodeMapParityTest.java` 校验；
  * 本文件内 `Record<ApiErrorCodeValue, ErrorCodeMeta>` 的标注让"漏码/多码/码写错"在编译期即报错。
  */
 

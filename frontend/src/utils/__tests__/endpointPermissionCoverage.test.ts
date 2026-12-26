@@ -6,21 +6,10 @@ import { describe, expect, it } from 'vitest';
 import UI from '@/constants/uiEndpointPermissions';
 
 /**
- * 卡 30（ui-permission-coverage-stocktake）覆盖率门禁。
+ * 前端端点权限覆盖率门禁：断言模板使用面 used ⊆ 运行期小表 registered ⊆ 契约生成物 contract，
+ * 防止遗漏登记导致运行期 fail-closed 使按钮静默消失。
  *
- * <p>小表 {@code uiEndpointPermissions.ts} 的编译期护栏只守「登记得对不对」（键/值契约校验），
- * 守不住「该登的登了没有」（表是 Partial，漏登合法）；运行期 fail-closed 的后果是模板按钮静默消失。
- * 本门禁把使用面钉在模板上，断言 used ⊆ registered ⊆ contract 三层：
- *
- * <ul>
- *   <li>used：src 下全部 .vue 模板里 `<Permission endpoint="…">` / `:endpoint="'…'"` 的字面量集合
- *     （含三元绑定的全部分支字面量；`src/api/axios` 生成物不扫）；</li>
- *   <li>registered：运行期小表全量键（import 实测，非源码 grep）；</li>
- *   <li>contract：`types/endpointPermission.gen.ts` 全量键（type-only 生成物，只能文本解析）。</li>
- * </ul>
- *
- * <p>锚：`docs/ui-permission-coverage-v1.json` 默认逐字节复算；写模式
- * `UI_PERMISSION_COVERAGE_UPDATE=1 pnpm vitest run`（bash 形式，等价 proposal 的 `-D` 开关）。
+ * <p>写模式更新锚文件：`UI_PERMISSION_COVERAGE_UPDATE=1 pnpm vitest run`。
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -32,10 +21,10 @@ const ANCHOR_MD = resolve(FRONTEND_ROOT, '..', 'docs', 'ui-permission-coverage-v
 const AXIOS_GEN_DIR = join(SRC_ROOT, 'api', 'axios');
 const UPDATE_ENV = 'UI_PERMISSION_COVERAGE_UPDATE';
 
-/** 动态绑定白名单（R2/D1）：解析不出任何端点字面量的 `:endpoint` 绑定必须在此登记，否则门禁红；条目过期（现场已消失）同样红。 */
+/** 动态绑定白名单：无法静态解析字面量的 `:endpoint` 绑定须在此登记，过期条目同样报错。 */
 const DYNAMIC_BINDING_WHITELIST: ReadonlyArray<{ file: string; line: number; reason: string }> = [];
 
-/** 僵尸登记候选（D3：本卡只标注不删，删除属另卡）。每条必须仍属 registered∖used，键复活（模板又用上）即红。 */
+/** 僵尸登记候选（仍属 registered∖used，模板重新用上时报错提醒清理）。 */
 const ZOMBIE_CANDIDATES: ReadonlyArray<{ key: string; note: string }> = [
   {
     key: 'DELETE /contract',
@@ -43,7 +32,7 @@ const ZOMBIE_CANDIDATES: ReadonlyArray<{ key: string; note: string }> = [
   },
 ];
 
-/** 本卡实测登记数下限（57 条）。D3 裁决本 lane 小表只增不删——缩表必须先动这行并另卡留痕。 */
+/** 运行期小表登记数下限，防止意外缩表。 */
 const REGISTERED_FLOOR = 57;
 
 const PERMISSION_TAG_RE = /<Permission\b[^>]*>/g;
@@ -253,7 +242,7 @@ describe('endpointPermissionCoverage（卡 30：模板使用面 ⊆ 运行期小
       ghosts,
       `registered∖contract 应恒空（编译期护栏已保证），运行期实测越界 ${ghosts.length} 条：${ghosts.join(', ')}`,
     ).toEqual([]);
-    // D3：本 lane 小表只增不删，缩表先另卡。
+    // 防止运行期小表意外缩表
     expect(registeredKeys.length, '登记数下限（D3 只增不删）').toBeGreaterThanOrEqual(REGISTERED_FLOOR);
   });
 
@@ -283,7 +272,7 @@ describe('endpointPermissionCoverage（卡 30：模板使用面 ⊆ 运行期小
 
   it('锚 docs/ui-permission-coverage-v1.json 逐字节复算一致（写模式：UI_PERMISSION_COVERAGE_UPDATE=1 pnpm vitest run）', () => {
     const json = buildAnchorJson();
-    // 生成器自检（任务卡坑 6）：纯 LF，且末尾不得有空行（卡 29 事故复现点）。
+    // 生成器自检：锚 JSON 必须纯 LF 且末尾无空行
     expect(json.includes('\r'), '锚 JSON 必须纯 LF').toBe(false);
     expect(json.endsWith('\n') && !json.endsWith('\n\n'), '锚 JSON 末尾不得有空行').toBe(true);
     if (process.env[UPDATE_ENV] === '1') {

@@ -249,7 +249,7 @@ public class SalesStageApprovalServiceImpl
   }
 
   /**
-   * 校验同一商机没有其他待审批的阶段推进申请（拆自 submitDraft，行为等价）。
+   * 校验同一商机没有其他待审批的阶段推进申请。
    *
    * @param opportunityId 商机 ID
    * @param excludeId 当前草稿 ID（排除自身）

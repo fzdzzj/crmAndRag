@@ -96,8 +96,7 @@ public class QueryWrapperAspect {
   @Around("mapperMethodsWithoutWrapper()")
   @SuppressWarnings({
     "PMD.AvoidCatchingGenericException", // 反射invoke异常多源，统一解包转 12002 阻断（fail-closed）
-    "PMD.OnlyOneReturn", // 3 处放行分支（未登录/不受控表/无重载）与正常转发出口语义各异，单出口化损害切面可读性（tighten-pmd-residual-325
-    // 任务 6.3）
+    "PMD.OnlyOneReturn", // 3 处放行分支（未登录/不受控表/无重载）与转发出口语义各异，单出口化损害可读性
   })
   public Object aroundQueryWithoutWrapper(ProceedingJoinPoint joinPoint) throws Throwable {
     String methodName = joinPoint.getSignature().getName();

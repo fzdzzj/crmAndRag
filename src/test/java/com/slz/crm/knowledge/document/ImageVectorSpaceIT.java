@@ -57,7 +57,7 @@ import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.MySQLContainer;
 
 /**
- * multimodal-shared-space 任务 5.2：真视觉向量共享空间 IT（Testcontainers MySQL 真库 + 内存向量空间）。
+ * 真视觉向量共享空间 IT（Testcontainers MySQL 真库 + 内存向量空间）。
  *
  * <p>验的是「独立 image 集合 + 同源切片标识 + 双清链」三件事在真库/真切片行上成立：视觉向量与描述切片共享 {@code documentId}/{@code
  * chunkId}（引用回查与融合键一致），文本集合与 image 集合各存各的（异构双空间并行），删除/重建按文档清 image 集合。

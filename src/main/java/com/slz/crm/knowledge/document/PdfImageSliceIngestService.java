@@ -34,9 +34,9 @@ import org.springframework.util.MimeType;
  * <p>开关与帽（动态配置，默认关 = 默认行为零变化）：{@value #ENABLED_KEY}（默认 false）、{@value #KB_ALLOWLIST_KEY} （KB 维度灰度，空
  * = 全部库）、{@value #MAX_IMAGES_KEY}（每文档图片数帽，默认 5，范围 1~20）。
  *
- * <p>multimodal-shared-space（任务 3.1）在此并行加一条真视觉路（方案 A）：同一张图片在描述切片之外，还由 {@link
- * ModelProvider#embedImage} 直接编码成视觉向量，暂存后由 {@link ImageVectorFlushSupport} 写进独立 image 集合。两条路互不替代——
- * 文本降维描述切片（方案 B）保留为并行文本召回路（{@link #ENABLED_KEY} 管它），真视觉向量由 {@value #IMAGE_VECTOR_ENABLED_KEY} 管。
+ * <p>同时并行走一条真视觉路：同一张图片在描述切片之外，还由 {@link ModelProvider#embedImage} 直接编码成视觉向量，暂存后由 {@link
+ * ImageVectorFlushSupport} 写进独立 image 集合。两条路互不替代—— 文本降维描述切片（方案 B）保留为并行文本召回路（{@link #ENABLED_KEY}
+ * 管它），真视觉向量由 {@value #IMAGE_VECTOR_ENABLED_KEY} 管。
  *
  * <p>失败语义：单图解码/外呼/闸门/落盘任一失败只跳过该图，绝不打断整篇文档解析；未装配存储或关闭开关时返回空表且零外呼。
  */
@@ -56,7 +56,7 @@ public class PdfImageSliceIngestService {
       "rag.retrieval.image-slice-ingest.max-images-per-document";
 
   /**
-   * 视觉向量摄取开关（multimodal-shared-space 任务 3.1，默认 false）。
+   * 视觉向量摄取开关（默认 false）。
    *
    * <p>语义与既有图片切片总开关正交：{@link #ENABLED_KEY} 管"要不要 VLM 描述切片"（文本降维路，方案 B），本键管"要不要把同一张图片 直接编码成视觉向量写进独立
    * image 集合"（真视觉路，方案 A）。默认 false = 零视觉外呼、零 image 集合落盘，默认行为逐字节一致。
@@ -145,7 +145,7 @@ public class PdfImageSliceIngestService {
   }
 
   /**
-   * 视觉向量摄取开关（multimodal-shared-space 任务 3.1）：默认 false。
+   * 视觉向量摄取开关：默认 false。
    *
    * @return 是否为本轮摄取生成真视觉向量（false = 零视觉外呼、零 image 集合落盘）
    */

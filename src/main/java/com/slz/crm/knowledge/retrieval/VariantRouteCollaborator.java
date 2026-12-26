@@ -8,10 +8,7 @@ import java.util.concurrent.Executor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * 多查询变体路与 HyDE 路召回协作类（tighten-pmd-residual-325 任务 6.3 自 KnowledgeRetrievalServiceImpl 拆出，行为等价）。
- * 变体路经 routeExecutor 并行执行「嵌入 + 文本路召回」，单路失败降级为空路，已完成路照常参与融合； HyDE 假设答案只用于产生检索向量（隔离硬约束），缺席不影响其他路。
- */
+/** 多查询变体路与 HyDE 路召回协作类：通过 {@code routeExecutor} 并行执行嵌入与召回，单路失败降级为空路而不影响其他路。 */
 final class VariantRouteCollaborator {
   private static final Logger LOG = LoggerFactory.getLogger(VariantRouteCollaborator.class);
 

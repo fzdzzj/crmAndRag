@@ -6,18 +6,12 @@ import com.slz.crm.common.untils.BaseUnit;
 import com.slz.crm.pojo.ao.RoleAO;
 import java.util.List;
 
-/**
- * AI 查询工具横切协作类（拆自 {@link AiQueryToolExecutors} 以守 PMD NcssCount）：登录身份守卫、入参
- * 解析、审批状态兼容归一与分页结果裁剪。纯静态无状态。
- */
+/** AI 查询工具横切协作类（纯静态无状态）：提供登录身份守卫、入参解析、审批状态归一与分页裁剪。 */
 final class AiQueryToolSupport {
 
   private AiQueryToolSupport() {}
 
-  /**
-   * AI 工具上下文守卫（harden-consistency-datascope-and-gate 模块 B）：详情类与结构化查询类工具 执行前必须存在有效登录身份；身份缺失时
-   * fail-closed 拦截（12002），杜绝无主数据查询。
-   */
+  /** 校验有效登录身份：查询类工具执行前身份缺失则 fail-closed 拦截，防止无主数据查询。 */
   static void requireLoggedInRole() {
     RoleAO role = BaseUnit.getCurrentRole();
     if (role == null || role.getId() == null) {

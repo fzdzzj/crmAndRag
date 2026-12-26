@@ -151,7 +151,7 @@ public class PermissionServiceImpl extends ServiceImpl<PermissionsMapper, Permis
   }
 
   /**
-   * 新增角色权限关联：校验重复关联后批量插入（拆自 addOrDeletePermissionsToRole，行为等价）。
+   * 新增角色权限关联：校验重复关联后批量插入。
    *
    * @param dto 角色权限关联请求
    * @param hadPermissionIds 角色已关联的权限 ID
@@ -168,7 +168,7 @@ public class PermissionServiceImpl extends ServiceImpl<PermissionsMapper, Permis
   }
 
   /**
-   * 删除角色权限关联：校验未关联项后批量删除（拆自 addOrDeletePermissionsToRole，行为等价）。
+   * 删除角色权限关联：校验未关联项后批量删除。
    *
    * @param dto 角色权限关联请求
    * @param hadPermissionIds 角色已关联的权限 ID

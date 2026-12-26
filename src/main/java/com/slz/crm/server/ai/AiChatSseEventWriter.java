@@ -11,14 +11,7 @@ import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-/**
- * 助手 SSE 事件写出器。
- *
- * <p>负责冻结契约的 payload 序列化、事件 id 分配与断线续传缓冲。
- *
- * <p>tighten-pmd-residual-325 任务 6.4 批A：payload 字段拼装与 JSON 序列化拆至 {@link
- * AiSsePayloadWriter}，本类保留连接写出 / 续传 / 重放，toXxxJson 保留为委托门面（公共 API 不变），行为等价。
- */
+/** 助手 SSE 事件写出器：负责连接写出、事件 id 分配与断线续传缓冲，payload 序列化委托给 {@link AiSsePayloadWriter}。 */
 @Slf4j
 @Component
 public class AiChatSseEventWriter {

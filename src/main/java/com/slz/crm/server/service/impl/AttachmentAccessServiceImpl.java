@@ -25,15 +25,7 @@ import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
 
-/**
- * 统一普通附件记录级读写授权。
- *
- * <p>普通活动/任务附件只按业务记录相关人和预留的部门上司范围授权， 不读取协助关系；实时协助来源和历史快照则走下方独立的 assist 校验路径。
- *
- * <p>tighten-pmd-residual-325 任务 6.4 批B：快照递归匹配拆至 {@link AttachmentSnapshotMatcher}、 项目文件多维度判定拆至
- * {@link ProjectFileAttachmentReader}，判定矩阵行为等价（配套反向用例见
- * AttachmentAccessServiceTest），部门上司预留点签名契约与豁免原位保留。
- */
+/** 统一普通附件记录级读写授权；实时协助来源和历史快照走独立 assist 校验路径，快照匹配与项目文件判定分别委托给同包协作类。 */
 @Service
 public class AttachmentAccessServiceImpl implements AttachmentAccessService {
 
@@ -287,23 +279,13 @@ public class AttachmentAccessServiceImpl implements AttachmentAccessService {
     return result;
   }
 
-  /**
-   * 部门上司读取权限预留点，待组织架构的上下属规则确定后集中实现。
-   *
-   * <p>tighten-pmd-residual-325 任务 4.3：三个参数是待实现逻辑（上下属规则）的签名契约，当前方法恒返回 false
-   * 故参数未被读取；按「签名契约只豁免、不删参」登记，不删参数以保留未来实现所需的输入意图。
-   */
+  /** 部门上司读取权限预留扩展点（待上下属规则确定后实现），参数作为接口签名契约保留。 */
   @SuppressWarnings("PMD.UnusedFormalParameter") // 预留扩展点：参数即未来实现的签名契约，删参等于删掉接口意图
   private boolean departmentManagerReadReserved(String modelName, Long recordId, Long userId) {
     return false;
   }
 
-  /**
-   * 部门上司写权限预留点，与读取权限分开，避免查看权限自动变成上传/删除权限。
-   *
-   * <p>tighten-pmd-residual-325 任务 4.3：同 {@link #departmentManagerReadReserved}，参数为签名契约保留， 当前恒返回
-   * false 故未读取。
-   */
+  /** 部门上司写权限预留扩展点，与读取权限分离；参数作为接口签名契约保留。 */
   @SuppressWarnings("PMD.UnusedFormalParameter") // 同上：读写两处预留点的参数是对称的签名契约，不删
   private boolean departmentManagerWriteReserved(String modelName, Long recordId, Long userId) {
     return false;

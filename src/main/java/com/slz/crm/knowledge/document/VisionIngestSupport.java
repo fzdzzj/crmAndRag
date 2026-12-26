@@ -107,7 +107,7 @@ final class VisionIngestSupport {
   }
 
   /**
-   * EMBEDDING token 计量（multimodal-shared-space 任务 3.1：真视觉 embedding 与文本 embedding 同一计量类型）。
+   * EMBEDDING token 计量（真视觉 embedding 与文本 embedding 共用同一计量类型）。
    *
    * <p>与 {@link #recordUsage} 同形态：失败/空结果也记录（success=false），计量侧异常只记 debug，不挡摄取。
    *

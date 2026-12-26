@@ -1,7 +1,7 @@
 package com.slz.crm.knowledge.retrieval;
 
 /**
- * 上下文 token 估算器（add-context-compression-and-enrichment 任务 2.1）。
+ * 上下文 token 估算器。
  *
  * <p>为什么不引入分词器：规则压缩需要的是<b>确定性、零依赖、可单测</b>的长度口径， 而非精确 tokenizer 计数；估算公式对中文为主的企业文档足够保守： CJK
  * 字符（含全角标点）按 1 token/字，其余字符（拉丁词、数字、空白、ASCII 标点） 按 4 字符 ≈ 1 token 折算。

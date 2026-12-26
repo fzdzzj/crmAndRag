@@ -8,19 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 
-/**
- * per-KB 检索策略覆盖键白名单（add-per-kb-retrieval-strategy-override 任务 2.1）。
- *
- * <p><b>恰 12 键封闭集</b>（proposal §1，v1 第一档运营调参键）：白名单是封闭集，扩充需 owner 拍板并同步 {@code
- * docs/dynamic-config-keys.md}。成本类（rerank.mode=llm、compressor.mode=llm、multi-query.*、hyde.*、
- * derived-questions.*、vision-pdf.*、replay-*）与结构类（chunking.*、chunkSize/chunkOverlap）永远不得进入 per-KB
- * 覆盖——它们按分层定夺仍归超管全局或变更管理。
- *
- * <p>校验语义复用 {@link DynamicConfigKeyRegistry}（动态配置键注册表）的类型/范围/枚举护栏： 每个白名单键都已在注册表登记（12 键逐一核验），写入直接委托
- * {@link #validate(String, String)}， 与超管全局配置中心的合法口径一致，杜绝 per-KB 与全局口径分叉。
- *
- * <p>线程安全：白名单启动期一次性构建、之后只读，天然线程安全。
- */
+/** per-KB 检索策略覆盖键白名单（12 键封闭运营参数集，禁止纳入成本类与结构类键），校验复用 {@link DynamicConfigKeyRegistry}；启动后只读。 */
 @Component
 public class KbRetrievalStrategyWhitelist {
 

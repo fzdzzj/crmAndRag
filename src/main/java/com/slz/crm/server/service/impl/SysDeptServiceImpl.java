@@ -68,7 +68,7 @@ public class SysDeptServiceImpl extends ServiceImpl<SysDeptMapper, SysDeptEntity
   }
 
   /**
-   * 校验新增部门名称：非空、长度不超 50、无同名部门（拆自 add，行为等价）。
+   * 校验新增部门名称：非空、长度不超过 50 且无同名部门。
    *
    * @param dto 新增部门请求
    * @return 去除首尾空白后的部门名称
@@ -91,7 +91,7 @@ public class SysDeptServiceImpl extends ServiceImpl<SysDeptMapper, SysDeptEntity
   }
 
   /**
-   * 校验部门状态只允许 0（停用）/1（启用）（拆自 add，行为等价）。
+   * 校验部门状态只允许 0（停用）或 1（启用）。
    *
    * @param status 部门状态
    */
@@ -128,7 +128,7 @@ public class SysDeptServiceImpl extends ServiceImpl<SysDeptMapper, SysDeptEntity
   }
 
   /**
-   * 应用部门名称变更：长度/重名校验并清除 deptName 缓存（拆自 update，行为等价；调用前需确认 deptName 非空白）。
+   * 应用部门名称变更：校验长度与重名并清除 deptName 缓存（调用前需确认 deptName 非空白）。
    *
    * @param entity 部门实体
    * @param dto 更新请求
@@ -158,7 +158,7 @@ public class SysDeptServiceImpl extends ServiceImpl<SysDeptMapper, SysDeptEntity
   }
 
   /**
-   * 应用部门状态变更：只允许 0（停用）/1（启用）（拆自 update，行为等价）。
+   * 应用部门状态变更：只允许 0（停用）或 1（启用）。
    *
    * @param entity 部门实体
    * @param dto 更新请求

@@ -7,13 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 
-/**
- * 生产配置守卫纯 JVM 单元测试（卡 P-d）：MockEnvironment 直构守卫，不起 Spring 容器。
- *
- * <p>正向覆盖：全部 8 项配置合法时启动放行（含 single-replica 大小写不敏感）。反向覆盖：逐项破坏一个配置 （第 8 项缺失或为 false，及既有 7
- * 项——JWT/附件令牌密钥过短、数据源凭据缺失、auto-table 非 none、 Flyway 关闭、Actuator 裸奔、内存向量库、默认管理员口令），断言 fail-fast 的
- * IllegalStateException 带对应文案。
- */
+/** 生产配置守卫纯 JVM 单元测试：通过 {@link MockEnvironment} 校验 8 项安全配置全部合法时放行、逐项缺失或非法时 fail-fast 抛错。 */
 class ProductionConfigurationGuardTest {
 
   /** 32 字节以上的合规占位密钥（仅测试用，非真实凭据）。 */

@@ -38,7 +38,7 @@ class AiChatKnowledgeRetrievalServiceTest {
     ObjectProvider<KnowledgeRetrievalPort> provider = mock(ObjectProvider.class);
     when(provider.getIfAvailable()).thenReturn(retrievalPort);
     dynamicConfigProvider = mock(ObjectProvider.class);
-    // 缺省：动态配置未装配 → topK 回退真相源默认 RetrievalDefaults.TOP_K（TASK-18 收敛，曾孤例 4）
+    // 缺省：动态配置未装配时 topK 回退至真相源 RetrievalDefaults.TOP_K
     when(dynamicConfigProvider.getIfAvailable()).thenReturn(null);
     businessPort = mock(BusinessRetrievalPort.class);
     businessProvider = mock(ObjectProvider.class);

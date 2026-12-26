@@ -1,24 +1,17 @@
 package com.slz.crm.platform.contract;
 
 /**
- * 知识库来源引用（冻结契约，Lane B 填充，Lane C 下发，档 B 页级高亮依赖）。
+ * 知识库来源引用：携带页/段锚点（chunkIndex/pageNo/chunkId），供前端匹配内联 {@code [n]} 引用并定位高亮。
  *
- * <p>页/段锚点（chunkIndex/pageNo/chunkId）与高亮协议背景见 D15；前端用 payload.citations 编号集匹配 答案内联 {@code [n]}，按
- * pageNo（PDF）/ rowIndex（Excel）定位。
- *
- * @param sourceType 来源类型：{@code pdf|docx|txt|md|excel|image|manual} 等，小写；受控解冻取值 {@code CUSTOMER} /
- *     {@code BUSINESS_ACTIVITY} / {@code SALES_OPPORTUNITY} / {@code CONTRACT} / {@code
- *     CONTACT_TASK} / {@code IMAGE} 的字段口径见 {@code
- *     spec/changes/add-crm-rag-fusion-platform/contracts-frozen.md} 变更日志与各卡
- *     specs/knowledge-rag/spec-delta.md
- * @param route 检索路由：{@code vector|keyword|hybrid|ocr}（便于评测归因）
+ * @param sourceType 来源类型（如 {@code pdf|docx|txt|md|excel|image|manual} 及业务实体枚举）
+ * @param route 检索路由：{@code vector|keyword|hybrid|ocr}（用于评测归因）
  * @param filename 展示用文件名（含扩展名，不含路径）
  * @param documentId 文档主键
  * @param chunkId 切片主键
- * @param chunkIndex 切片序号（0 起，按页分块后即“第几块”）
+ * @param chunkIndex 切片序号（0 起）
  * @param pageNo PDF/长文页码（1 起；非分页文档为 null）
  * @param rowIndex Excel 行号（1 起；非表格为 null）
- * @param excerpt 命中片段文本（原样返回，前端做段内匹配高亮）
+ * @param excerpt 命中片段文本（原样返回，供前端高亮）
  * @param relevanceScore 相似度得分（0~1，越大越相关）
  */
 public record SourceReference(

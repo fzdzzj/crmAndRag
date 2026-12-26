@@ -5,16 +5,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/**
- * 图片视觉向量清除钩子（multimodal-shared-space 任务 3.2）。
- *
- * <p>为什么是静态钩子而不是方法入参：删除双清链的另一端是 {@code server/service/KnowledgeAdminService#deleteFile}
- * （本卡写集之外），它只调用 {@link ImageAssetCleanup#deleteAssets} 的既有静态签名；要让文档删除也清 image
- * 集合，只能让清理工具类自己发现"已装配的图片向量库"。钩子由 {@code ImageVectorStoreConfiguration} 在装配时绑定一次，
- * 未绑定（单测/自定义装配/未启用视觉路）= null，删除行为与升级前逐字节一致。
- *
- * <p>失败语义与图片资产清理一致：单个依赖失败只 WARN，绝不打断以行为权威的物理双清。
- */
+/** 图片视觉向量清除钩子：供文档物理删除链在无需方法入参透传的情况下定位已装配的图片向量库；未绑定时无操作，单个清理失败只记 WARN 不阻断双清。 */
 public final class ImageVectorCleanupRegistry {
 
   private static final Logger LOG = LoggerFactory.getLogger(ImageVectorCleanupRegistry.class);

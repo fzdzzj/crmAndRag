@@ -9,14 +9,8 @@ import org.springframework.boot.actuate.health.Status;
 import org.springframework.stereotype.Component;
 
 /**
- * 向量库健康指示器。
- *
- * <p>实现归属 Lane B；本类只消费冻结契约，缺实现时保持 UP，避免基座在未接入 知识库实现时阻塞 readiness。内存回退返回自定义 WARN 状态，供告警单独识别。
- *
- * <p>TASK-10：非 UP 一律带 host / port / collection 明细，探测抛异常时再带 error—— 否则 {@code /actuator/health} 与启动期
- * {@link FailFastValidator} 只能报出一个没有坐标的 DOWN。host/port 经 {@code knowledge.qdrant.*} 配置键读取（而不是引
- * {@code QdrantProperties} 类型）， 与 {@link MinioHealthIndicator} 一致，以保持 platform → knowledge
- * 之间只走契约/配置、不走类型依赖。
+ * 向量库健康指示器：消费 {@link CrmVectorStoreHealth} 契约（避免 platform 依赖 knowledge 实现类），非 UP 时输出
+ * host/port/collection 明细，内存回退返回自定义 WARN 状态。
  */
 @Component("vectorStoreHealthIndicator")
 public class VectorStoreHealthIndicator implements HealthIndicator {

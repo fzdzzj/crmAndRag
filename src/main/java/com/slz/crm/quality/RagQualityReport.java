@@ -5,12 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.util.List;
 
-/**
- * RAG 质量与性能评估结果模型（task17：输出可比较的 JSON 报告）。
- *
- * <p>质量指标（召回/命中/引用精度/答案一致性）与性能指标（TTFT/总延迟/token/失败率）合一， 供 governance spec
- * 的"质量评估报告"与"性能预算/回归阈值"门禁比较历次运行。
- */
+/** RAG 质量与性能评估结果模型，供回归比较与 JSON 报告序列化。 */
 public final class RagQualityReport {
 
   private static final ObjectMapper MAPPER =
@@ -28,9 +23,7 @@ public final class RagQualityReport {
    * @param totalLatencyMs 总延迟（毫秒）
    * @param tokens 本次消耗 token
    * @param success 是否成功（失败计入 failureRate）
-   * @param refused 生成层是否诚实拒答（expected 为空的用例专用信号，expand-rag-eval-blind-spots 任务 3.1）：true =
-   *     明确告知知识库无相关内容、未编造；false = 给出了知识性断言（可能借近邻内容编造）。expected 非空的用例该信号不参与判分 （答案一致性仍取 {@code
-   *     answerPointCoverage}）。
+   * @param refused 生成层是否诚实拒答（仅 expected 为空的边界用例参与判分；expected 非空仍取 {@code answerPointCoverage}）
    */
   public record CaseOutcome(
       List<String> retrievedChunkIds,
@@ -42,10 +35,7 @@ public final class RagQualityReport {
       boolean success,
       boolean refused) {
 
-    /**
-     * 兼容旧构造：未填报拒答信号时按 {@code refused=false} 处理（适配层未接信号 = 未证明诚实拒答，expected 空用例按 0 分计，见 {@code
-     * RagQualityEvaluator} 的 D16 收紧口径）。
-     */
+    /** 兼容构造：未提供拒答信号时默认 {@code refused=false}。 */
     public CaseOutcome(
         List<String> retrievedChunkIds,
         List<Integer> citations,

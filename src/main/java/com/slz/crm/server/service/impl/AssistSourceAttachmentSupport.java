@@ -15,17 +15,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * 协助来源附件的受控读写（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>归属主类入口：{@code getRelatedActivityAttachments} / {@code getRelatedTaskAttachments} / {@code
- * deleteRelatedAttachments} / {@code uploadRelatedAttachments}。授权依据永远是「本条待协助记录」， 由 {@link
- * AssistAccessGuard} 统一裁决，不会因同一商机可见而扩大到其他附件。 写操作在主类入口 {@code @Transactional} 内进行，本类不带事务注解、不新开事务。
- *
- * <p>闸门调用分两条路，与拆分前的调用图一一对应：{@code requirePendingAssistSource} 在拆分前是主类的<b>公共</b>方法， 故经 {@code store}
- * 回调主类入口（既有单测对它的 stub / verify 仍成立）；{@code requirePendingTaskAssistParticipant}
- * 在拆分前是主类<b>私有</b>方法、不可被测试打桩， 故仍直接走 {@link AssistAccessGuard}。两者的实现是同一份，行为不变。
- */
+/** 协助来源附件的受控读写：授权严格依据本条待协助记录，写操作复用主服务的事务边界。 */
 class AssistSourceAttachmentSupport {
 
   private final AssistRequestStore store;

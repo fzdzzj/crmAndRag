@@ -16,23 +16,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/**
- * S1 守卫（near-dup-ingest-s1-window-cooccurrence，默认测试集内跑，只读，零外呼）。
- *
- * <ul>
- *   <li><b>语料本地可行性</b>：{@link NearDupS1Corpus#generate()} 全量校验（2 base × 3 变体 × 6 查询、短边 ≥64px、
- *       查询非空且单路）+ 生成确定性（两次生成键/尺寸/参数/文本逐字段一致）；变体参数冻结（编译期常量防漂移）；
- *   <li><b>R0 合成 PDF 往返</b>：每个变体包单图 PDF 过生产提取器，图数与像素逐一对上（零外呼）；
- *   <li><b>负空间</b>：{@code near-dup-ingest-cooccurrence-v1.json} 必须不存在（S0 守卫同款断言，本卡锚用新文件名）；
- *   <li><b>锚对账</b>（锚已落盘时；真跑前常态跳过并明示）：台账等式与硬帽、逐变体 R2 七链自洽、verdict 三选一与 逐候选表重算一致、窗口算术条目数与公式、bandSide
- *       六变体齐全、三值可达路径、既有上游锚 SHA 实算、runtime 冻结投影。
- * </ul>
- */
+/** {@code near-dup-ingest-s1-v1} 锚守卫（只读，零外呼）：验证 S1 语料确定性、合成 PDF 提取往返、负空间锚不存在及已落盘锚的等式自洽。 */
 class NearDupIngestS1GuardTest {
 
   private static final Path ANCHOR = NearDupIngestS1IT.ANCHOR_PATH;
 
-  /** S0 守卫的负空间锚名（卡 26 裁定 S1 未跑不得存在；本卡锚为 near-dup-ingest-s1-v1.json，互不冲突）。 */
+  /** 禁止产出的负空间锚文件名（S1 锚使用 near-dup-ingest-s1-v1.json）。 */
   private static final Path FORBIDDEN_ANCHOR =
       Path.of("docs", "rag-quality", "near-dup-ingest-cooccurrence-v1.json");
 

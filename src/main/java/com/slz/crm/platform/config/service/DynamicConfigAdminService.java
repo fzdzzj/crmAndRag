@@ -13,7 +13,6 @@ import com.slz.crm.platform.config.CurrentUserResolver;
 import com.slz.crm.platform.config.DynamicConfigCache;
 import com.slz.crm.platform.config.DynamicConfigKeyRegistry;
 import com.slz.crm.platform.config.audit.DynamicConfigAuditRecorder;
-import com.slz.crm.platform.config.audit.NoOpDynamicConfigAuditRecorder;
 import com.slz.crm.platform.config.entity.DynamicConfigHistoryEntity;
 import com.slz.crm.platform.config.entity.DynamicConfigItemEntity;
 import com.slz.crm.platform.config.mapper.DynamicConfigHistoryMapper;
@@ -30,27 +29,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * 动态配置管理服务（写操作 + 版本历史/回滚 + 审计；键级三档 ACL——add-dynamic-config-key-tier-acl）。
- *
- * <p>职责与护栏（spec-delta「配置校验与安全护栏」「配置版本与回滚」+ 本卡键级分层）：
- *
- * <ul>
- *   <li><b>键级 ACL</b>：写路径经 {@code DynamicConfigAccessGuards.requireKeyWriteAccess}——运营档
- *       （OPERATIONAL）键对 608 持有者放开（方法级注解在拦截器层强制），成本/结构档（COST/STRUCTURAL）键仅 超管可写（FORBIDDEN
- *       96005）、未登录抛 UNAUTHORIZED(96003)，且不产生任何配置变更； 读路径（列表/详情/ 历史/缓存刷新）撤除服务层超管闸，鉴权由方法级
- *       {@code @RequirePermission(608)} 承接；
- *   <li><b>校验护栏</b>：写前经 {@link DynamicConfigKeyRegistry#validate} 做类型/范围/枚举/长度校验， 非法值抛
- *       VALIDATION(96007) 并保持原值（不落库、不写历史）；
- *   <li><b>版本与回滚</b>：每次变更（含回滚/删除/复活）版本 +1 并追加历史行；回滚目标 = 目标版本行的 new_value，回滚前仍过一遍校验护栏（防历史脏数据）；
- *   <li><b>热生效</b>：任何写操作提交后逐键失效缓存，同实例下一次读取即新值 （跨实例由 {@link DynamicConfigCache} 有界刷新兜底）；
- *   <li><b>审计</b>：变更事件经 {@link DynamicConfigAuditRecorder} 落点（ObjectProvider 可选依赖， D 审计实现合入前落到
- *       {@link NoOpDynamicConfigAuditRecorder} 日志兜底）， 敏感值在事件内掩码，审计不泄明文；
- *   <li><b>并发</b>：写路径带版本乐观锁（WHERE version = 旧版本），冲突抛错提示刷新重试。
- * </ul>
- *
- * <p>线程安全：无状态服务组件；写路径由数据库事务 + 乐观锁保证一致性。
- */
+/** 动态配置管理服务：提供配置写入、键级三档 ACL、参数校验、版本历史与回滚、缓存失效及审计记录；写操作使用数据库事务与版本乐观锁保证并发安全。 */
 @Slf4j
 @Service
 public class DynamicConfigAdminService {

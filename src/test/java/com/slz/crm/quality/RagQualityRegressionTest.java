@@ -43,7 +43,7 @@ import org.springframework.ai.embedding.EmbeddingRequest;
 import reactor.core.publisher.Flux;
 
 /**
- * RAG 质量回归门禁（TASK-17）：纯 JVM、无外发、无随机，日常 {@code mvn test} 与 CI 阶段 1 真跑。
+ * RAG 质量回归门禁：纯 JVM、无外发、无随机，日常 {@code mvn test} 与 CI 阶段 1 真跑。
  *
  * <p><b>与 {@code RagRealRetrievalBenchmarkIT} 的分工</b>：IT 量的是"绝对质量"——真模型、真嵌入、真判卷，双门控 （{@code
  * RAG_BENCHMARK_REAL=1} + 有 key）平时必跳，且只断言 failureRate/hitRate，recall@5 与 MRR <b>没有任何下

@@ -12,20 +12,8 @@ import com.slz.crm.quality.RagQualityReport.Report;
 import java.util.List;
 
 /**
- * PDF 摄取链图文评测的基线 JSON 装配（pdf-ingest-image-eval 任务 2.1 / 2.2 的落盘物）。
- *
- * <p><b>为什么单独成类而不是改 {@code ImageCrossModalEvaluator#toJson}</b>：上一卡的装配器把 corpus 段硬绑在 {@code
- * ImageCrossModalFixture} 上、把 suiteVersion 绑在 {@code IMAGE-SUITE-1.0} 上。本卡的新基线是<b>另一条链路</b>（真 PDF →
- * 摄取 → image 集合），套件版本号、语料段、附加证据段都不同；改上一卡的装配器会让 image-baseline-v1 的落盘物随本卡漂移，违背"历史基线保持可比"。
- *
- * <p><b>结构与本卡口径</b>：与 {@code image-baseline-v1.json} 同段名（{@code vision} / {@code textBaseline} /
- * {@code comparison} / {@code report}），因此两卡基线可以逐字段对读；差异只有三处——{@code
- * suiteVersion=PDF-IMAGE-SUITE-1.0}、{@code corpus} 段来自 PDF 三型语料、每组用例额外携带<b>真实黄金 id</b>（生产切片行主键派生的
- * {@code IMAGE:{id}}，由调用方从落库行读回，不是合成键）。
- *
- * <p><b>为什么用例行要按位置配对</b>：{@link ImageCrossModalEvaluator#evaluate} 保证 {@code cases} 与 {@code
- * evaluation.cases()} 同序同长（单测 {@code ImageCrossModalSuiteTest} 已锁该口径）；黄金 id 只有调用方知道（来自摄取链），故这里按位置把
- * 调用方的 {@link ImageCase} 与判分结果拼成一行——配对长度不等直接抛错，不产出"看起来正常"的错位基线。
+ * PDF 摄取链图文评测基线 JSON 装配器：与 {@code image-baseline-v1.json} 保持同段名结构，使用独立套件版本 {@code
+ * PDF-IMAGE-SUITE-1.0} 与真实落库黄金 ID（按位置配对用例与评估结果）。
  */
 final class PdfIngestImageBaselineReport {
 

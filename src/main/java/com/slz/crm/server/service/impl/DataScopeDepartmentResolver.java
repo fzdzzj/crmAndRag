@@ -15,11 +15,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-/**
- * 部门维度解析协作类（tighten-pmd-residual-325 任务 6.4 批C：拆自 {@link DataScopeServiceImpl}， 行为等价）。
- *
- * <p>职责：部门负责人判定、部门子树递归解析（含 parentId 环防御）、部门范围用户集合解析。 无可变共享状态，可安全并发调用。
- */
+/** 部门维度解析协作类：负责部门负责人判定、部门子树递归解析（含 parentId 环防御）与部门用户集合解析，无可变共享状态。 */
 class DataScopeDepartmentResolver {
 
   private final SysDeptMapper sysDeptMapper;

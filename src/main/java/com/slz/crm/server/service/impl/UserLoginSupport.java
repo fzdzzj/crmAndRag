@@ -9,7 +9,7 @@ import com.slz.crm.server.mapper.RoleMapper;
 import com.slz.crm.server.mapper.UserMapper;
 import com.slz.crm.server.service.support.LoginAttemptService;
 
-/** 用户登录辅助逻辑（harden-login-security H-10）。 拆自 UserServiceImpl 以收敛类与方法圈复杂度与 NCSS。 */
+/** 用户登录防爆破与权限校验辅助类。 */
 final class UserLoginSupport {
 
   private UserLoginSupport() {}

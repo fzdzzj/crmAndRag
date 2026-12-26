@@ -35,29 +35,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 卡 35 · near-dup-rerank-decomposition（腿 A：{@code r} 的分解本地复算；腿 B：0.90 决策页）。
+ * 近重复降权因子 {@code r} 的本地分解复算与阈值对照分析（零外呼）。
  *
- * <p><b>零外呼</b>（R0）：输入只有卡 32/33/34 三张冻结锚；候选集由锚内 {@code corpusMaterial} 的 {@code imageRecords} /
- * {@code queryImageVectors} 重建，复算链全部是<b>生产实现</b>—— {@link InMemoryVectorStore#search} → {@link
- * ImageSimilarityGate#gate} → {@link DefaultWeightedReranker#rerank}（内含生产 {@link Bm25Scorer}）。不启动
- * Spring、不 instance provider、不调用任何模型、不设任何 {@code *_REAL}。
- *
- * <p><b>口径同源</b>（D2）：本类<b>不重写 min-max</b>。两个归一值由生产 {@code rerank} 自身反解：
- *
- * <ul>
- *   <li>空文本探针（候选文本全置空 ⇒ 生产 {@code Bm25Scorer} 给全 0 ⇒ bm25 分支 {@code max <= 0} 退化 ⇒ 归一值全 0）⇒ {@code
- *       r = wv · normVec}；
- *   <li>常数分探针（候选向量分全置 1.0 ⇒ {@code max == min} ⇒ 归一值全 1）⇒ {@code r = wv + wb · normBm25}。
- * </ul>
- *
- * <p>两次探针都直调生产 {@code rerank}，因此 {@code normVec} / {@code normBm25} 是生产归一化的输出，不是第二把尺子。
- *
- * <p><b>判据</b>（R1–R5，见 {@code openspec/changes/near-dup-rerank-decomposition/proposal.md}）：复算
- * {@code r} 与卡 32 锚 {@code fusedB − fusedA} 反算的 {@code r} 逐条比对（容差 1e-9）；退化分支按生产 min-max 的三分支 （最小值→0
- * / {@code max <= 0} → 全 0 / {@code max == min} → 全 1）分桶；结论三值且三值的实测可达路径写明；腿 B 只给两栏对照，不给倾向值、不改任何常量。
- *
- * <p><b>写模式</b> {@code -Dnear.dup.rerank.decomposition.write=true}；默认模式按本次全量重算<b>逐字节</b>比对 （JSON
- * 走树规范化并剔除顶层 {@code runtime}；md 走真字节）。
+ * <p>从冻结锚重建候选集，通过生产 {@link InMemoryVectorStore#search}、{@link ImageSimilarityGate#gate} 与 {@link
+ * DefaultWeightedReranker#rerank} 反解归一化分量 {@code normVec}/{@code normBm25}，并与 {@code fusedB −
+ * fusedA} 反算的 {@code r} 逐条核对。写模式开关：{@code -Dnear.dup.rerank.decomposition.write=true}。
  */
 class NearDupRerankDecompositionTest {
 

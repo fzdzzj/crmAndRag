@@ -11,21 +11,15 @@ import com.slz.crm.platform.config.entity.DynamicConfigItemEntity;
 import com.slz.crm.platform.config.mapper.DynamicConfigItemMapper;
 import com.slz.crm.platform.contract.PlatformErrorCode;
 
-/**
- * 动态配置管理的越权/存在性守卫支持类（tighten-pmd-residual-325 任务 6.3 拆自
- * DynamicConfigAdminService，行为等价）。纯静态、无状态，依赖经参数传入。
- */
+/** 动态配置管理的越权与存在性守卫支持类（无状态静态工具）。 */
 final class DynamicConfigAccessGuards {
 
   private DynamicConfigAccessGuards() {}
 
   /**
-   * 写路径键级 ACL 守卫（add-dynamic-config-key-tier-acl 任务 2.1）：身份 → 键存在 → 档位闸。
+   * 写路径键级 ACL 守卫：按 未登录(96003) → 未知键(96007) → 档位闸(96005) 顺序校验，COST/STRUCTURAL 档仅超管可写。
    *
-   * <p>OPERATIONAL 档放行（608 由方法级 {@code @RequirePermission} 在拦截器层强制）； COST/STRUCTURAL
-   * 档仅超管可写（FORBIDDEN 96005，语义与升级前超管专写一致）。 守卫顺序契约：未登录(96003) → 未知键(96007) → 档位闸(96005)。
-   *
-   * @return 一次解析复用的操作者 + 键定义（避免调用方双重查找）
+   * @return 一次解析复用的操作者与键定义
    */
   static WriteAccess requireKeyWriteAccess(
       CurrentUserResolver userResolver, DynamicConfigKeyRegistry registry, String key) {

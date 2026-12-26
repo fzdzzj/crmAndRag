@@ -22,12 +22,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/**
- * 协助列表的业务记录摘要采集（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>归属：待我协助/我发起的协助列表的 {@code fillRecordContent}。按来源模型批量查业务记录并压缩成摘要， 批量查询避免
- * N+1。只读，不写库、不带事务注解、不新开事务。
- */
+/** 协助列表的业务记录摘要批量采集器（只读无事务，按来源模型批量查询以避免 N+1）。 */
 class AssistRecordBriefCollector {
 
   private final SalesStageApprovalMapper salesStageApprovalMapper;

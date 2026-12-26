@@ -14,7 +14,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 
 /**
- * DashScope 文本-图像联合 embedding 协议细节（multimodal-shared-space 任务 1.1，零新依赖）。
+ * DashScope 文本-图像联合 embedding 协议细节（零新依赖）。
  *
  * <p>为什么单独成类：{@link ModelProviderImpl} 只保留路由与结果转换（PMD {@code NcssCount} 预算），协议细节（原生 {@code
  * /api/v1/services/embeddings/multimodal-embedding/multimodal-embedding} 的 JSON 装配、data URI 编码、

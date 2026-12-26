@@ -81,7 +81,7 @@ public class BusinessActivityServiceImpl
         currentId,
         businessActivityDTO.getAssistApplyList());
 
-    // 插入联系人活动关联（E-16：构建实体列表后单次 batchInsert，替代旧 forEach 逐条 insert）
+    // 批量插入联系人活动关联
     BusinessActivityRelationSupport.insertActivityContactRelations(
         businessActivityEntity.getId(),
         businessActivityDTO.getContactIdList(),

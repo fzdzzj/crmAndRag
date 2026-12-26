@@ -107,7 +107,7 @@ final class CitationSupport {
         || block == Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS;
   }
 
-  /** 正文引用编号提取（tighten-pmd-residual-325 任务 6.4 批D：拆自 AiChatStreamFinalizer，行为等价）。 */
+  /** 从生成正文中提取有效来源引用编号。 */
   static List<Integer> extractCitations(String content, List<SourceReference> sources) {
     List<Integer> result;
     if (content == null || content.isBlank() || sources == null || sources.isEmpty()) {

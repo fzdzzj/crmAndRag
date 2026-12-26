@@ -54,16 +54,10 @@ class ForeignKeyDeleteUtilBatchTest {
   private static final String MAIN_MAPPER = "customerContactMapper";
 
   /**
-   * 已知死映射登记表（fix-approval-attachment-cascade-dead-edge 后清空）。
+   * 已知无效外键映射登记表（当前为空）：{@code approval_attachment} 仅含多态列 {@code and_id}，原无效边已移除， 附件改由商机删除路径按 {@code
+   * (model_name, and_id)} 显式清理。
    *
-   * <p>历史：{@code approval_attachment} 既无 {@code approval_id} 列（真库只有多态列 {@code and_id}），{@code
-   * ApprovalAttachmentEntity} 也无 {@code approvalId} 属性，{@code ForeignKeyConfig} 的这条边从 Wave 0
-   * 起即不可解析；生产环境 {@code TableInfo} 已初始化时删除销售机会会抛 {@code ID_NOT_EXISTS}（见 Card
-   * fix-approval-attachment-cascade-dead-edge）。 该死边已从 {@code ForeignKeyConfig} 移除，附件改由商机删除路径按
-   * {@code (model_name, and_id)} 显式补删，故本登记表为空。
-   *
-   * <p><b>语义保持</b>：{@link #cascadeGraph(Class)} 仍按「实体是否真实声明该属性」过滤边并与本表精确对表——任何**新增**死映射
-   * （配置里写了实体不存在的属性）都会让本类立即转红，不依赖 MP {@code TableInfo} 的 JVM 初始化顺序。
+   * <p>{@link #cascadeGraph(Class)} 按实体真实声明的属性过滤边并与本表比对，新增无效映射配置时会立即报错。
    */
   private static final Set<String> KNOWN_DEAD_RELATIONS = Set.of();
 

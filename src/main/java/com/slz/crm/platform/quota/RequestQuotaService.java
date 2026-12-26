@@ -33,7 +33,7 @@ public class RequestQuotaService {
     Cache<QuotaDimension, Cache<String, FixedWindow>> rawWindows =
         Caffeine.newBuilder()
             .expireAfterAccess(Duration.ofMinutes(10))
-            .recordStats() // test-hygiene 任务 1.2：开统计供 Micrometer 采集窗口缓存命中
+            .recordStats() // 开启统计供 Micrometer 采集窗口缓存命中
             .build();
     this.windows =
         CaffeineCacheMetrics.monitor(
@@ -95,7 +95,7 @@ public class RequestQuotaService {
           Cache<String, FixedWindow> dimCache =
               Caffeine.newBuilder()
                   .expireAfterAccess(Duration.ofMinutes(10))
-                  .recordStats() // test-hygiene 任务 1.2：开统计供 Micrometer 采集每维度窗口命中
+                  .recordStats() // 开启统计供 Micrometer 采集每维度窗口命中
                   .build();
           return CaffeineCacheMetrics.monitor(
               meterRegistry,

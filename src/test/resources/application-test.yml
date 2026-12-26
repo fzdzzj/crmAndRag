@@ -79,10 +79,10 @@ knowledge:
 rag:
   vector-store:
     provider: in-memory
-# B 生产检索实现(KnowledgeRetrievalServiceImpl)已并入，停用 C 的 Mock 端口，避免 KnowledgeRetrievalPort 双 bean
+# 停用 Mock 检索端口，确保注入真实检索实现 KnowledgeRetrievalServiceImpl，避免 KnowledgeRetrievalPort 双 Bean 冲突
 crm:
   ai:
-    # test-hygiene 任务 2.2：测试环境关闭 AI 定时任务，避免 H2 冒烟环境 ai_pending_action Table not found
+    # 测试环境关闭 AI 定时任务，避免 H2 冒烟环境缺少 ai_pending_action 表导致启动失败
     scheduled-enabled: false
     knowledge-retrieval:
       mock-enabled: false

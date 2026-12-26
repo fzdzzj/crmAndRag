@@ -40,7 +40,7 @@ import org.mockito.quality.Strictness;
 import org.springframework.beans.factory.ObjectProvider;
 
 /**
- * 引用编号完整性管线测试（add-context-compression-and-enrichment 任务 3.1）。
+ * 引用编号完整性管线测试。
  *
  * <p>按基准五类（TEXT/TABLE/IMAGE/LEXICAL/EDGE，见 RagBenchmarkSuite）构造命中数据， 断言邻居拼装与超预算压缩两种形态下：上下文行首 {@code
  * [n]} 编号与 sources 下标一一对应 （编号段能唯一定位来源条目，且段内承重内容与来源一致）、邻居内容绝不进入 sources （citationPrecision

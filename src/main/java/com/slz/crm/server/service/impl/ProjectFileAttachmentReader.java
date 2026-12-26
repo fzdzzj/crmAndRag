@@ -23,12 +23,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 
-/**
- * 项目文件记录级读取判定协作类（tighten-pmd-residual-325 任务 6.4 批B：拆自 {@link AttachmentAccessServiceImpl}，行为等价）。
- *
- * <p>职责：项目文件多归属维度（活动/商机/合同/订单项/独立上传）的命中顺序判定， 以及被活动附件读取复用的活动记录级校验。用户状态/超管闸门与部门上司预留点仍归主服务， 预留点经
- * {@link ReservedRead} 回调注入，签名契约不挪窝。
- */
+/** 项目文件记录级读取判定协作类：处理多归属维度与活动附件的读取授权，用户状态与预留扩展点由主服务回调注入。 */
 class ProjectFileAttachmentReader {
 
   /** 部门上司读取预留点回调：本体留在 AttachmentAccessServiceImpl（豁免与签名契约不迁移）。 */

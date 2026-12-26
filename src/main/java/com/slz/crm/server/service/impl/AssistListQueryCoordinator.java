@@ -11,18 +11,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/**
- * 协助列表与批量查询协作类（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>归属主类入口：{@code listAssistsByRecords} / {@code listAssistsByRecord} / {@code
- * getRelatedRecordIdsByUser} / {@code getVisibleAssists} / {@code pageMyAssists} / {@code
- * pageMyApplications} / {@code deleteByRecords}。只读查询 + 分页壳装配；{@code deleteByRecords} 的写在主类入口
- * {@code @Transactional} 内进行，本类不带事务注解、不新开事务。
- *
- * <p>{@code listAssistsByRecord} 与 {@code getVisibleAssists} 里的查询走 {@code store} 上的主类入口回调， 与拆分前
- * 「{@code listAssistsByRecord -> listAssistsByRecords}」「{@code getVisibleAssists ->
- * listAssistsByRecord}」两处自我调用 一一对应，既有单测对这两个入口的 stub / verify 仍然成立。
- */
+/** 协助列表与批量查询协作类：负责记录查询与分页装配，复用主服务的 {@link AssistRequestStore} 回调与事务边界。 */
 class AssistListQueryCoordinator {
 
   private final AssistRequestStore store;

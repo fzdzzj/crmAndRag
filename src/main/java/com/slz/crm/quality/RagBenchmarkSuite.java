@@ -6,40 +6,14 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 固定 RAG 质量基准集（覆盖文本/表格/图片/词法/边界五类）。
+ * 固定 RAG 质量基准集：用于评估检索参数调整是否引入质量回退。
  *
- * <p>版本化固定、可比较：任何检索参数调整（分块/topK/重排/图文权重）都跑同一套基准，
- * 用指标涨跌判断优化是否引入质量回退（openspec：add-rag-quality-baseline）。
- *
- * <p>黄金片段 id 约定：本类中的 {@code expectedChunkIds} 是<b>占位 id</b>，与 {@code
- * src/test/resources/rag-quality/fixtures/} 语料中的 {@code 【GOLD:占位id】} 标记一一对应； 真检索基准运行前由数据准备
- * runner（{@code RagBenchmarkDataPreparer}）把占位 id 替换为 实际入库 chunkId，占位 id 无法对齐时显式失败，绝不静默按空集计分。
- *
- * <p>修改本套件（增删用例/改黄金片段）= 提升 {@link #SUITE_VERSION}，否则历史基线不可比。
- *
- * <p><b>版本语义（expand-rag-benchmark 任务 2.2；expand-rag-benchmark-mismatch 任务 2.3）</b>：v1.0 = 18
- * 条初始集（历史锚点 {@code docs/rag-quality/baseline-v1.json}）；v2.0 = 54 条扩容集（新锚点 {@code
- * docs/rag-quality/baseline-v2.json}）；v3.0 = 新增 MISMATCH 失配组 9 条（54 → 63，新锚点 {@code
- * docs/rag-quality/baseline-v3.json}，本卡暂未授权真跑落锚）。任一版本跨版本<b>不可直接比较</b>—— 单条权重随总数而变，
- * 只与同版报告对比（比较前先核对报告 suiteVersion）。
+ * <p>{@code expectedChunkIds} 中的占位 id 需与 {@code src/test/resources/rag-quality/fixtures/} 内的 {@code
+ * 【GOLD:占位id】} 对应；增删用例或改黄金片段时须同步提升 {@link #SUITE_VERSION}。
  */
 public final class RagBenchmarkSuite {
 
-  /**
-   * 基准集版本：写入每份 {@code RagQualityReport.Report}，跨变更比较时先核对版本一致。 v1.0 = add-rag-quality-baseline 落地的
-   * 18 条初始集；v2.0 = expand-rag-benchmark 扩容的 54 条（TEXT 17 / TABLE 13 / IMAGE 6 / LEXICAL 14 / EDGE
-   * 4），与 v1.0 不可直接比较；v3.0 = 新增 MISMATCH 失配组 9 条（63 条：TEXT 17 / TABLE 13 / IMAGE 6 / LEXICAL 14 /
-   * EDGE 4 / MISMATCH 9，expand-rag-benchmark-mismatch 任务 2.3）；v4.0 = b2-suite-recalibration 受控校准：B2
-   * 八例 黄金补标（T-01/TB-01/TB-08/TB-09/TB-10/TB-11/M-01/M-04 按 citation-forensics-v4 §3 补入真实支撑块）+ T-15
-   * 锚修正 （customer-onboard-3 标记移至报备句主体段，撕裂消除），新锚点 {@code docs/rag-quality/baseline-v5.json}； v5.0 =
-   * clear-onboard-2-left-fragment：T-11 黄金（customer-onboard-2）标记移至客户分级标准语义主体段（撕裂消除，
-   * 锚块字面承载分级标准文本），新锚点 {@code docs/rag-quality/baseline-v6.json}；v6.0 =
-   * expand-rag-eval-blind-spots：新增多轮组 5 条（MT-01~05，history 组件承载上下文）+ TEMPORAL 时间限定组 4 条（TP-01~04，
-   * 63 → 72：TEXT 21 / TABLE 13 / IMAGE 6 / LEXICAL 15 / EDGE 4 / MISMATCH 9 / TEMPORAL 4），并升 {@code
-   * CaseOutcome.refused} 的 D16 判分收紧——v6.0 真跑已于 2026-10-22 落锚 {@code
-   * docs/rag-quality/baseline-v7-anchor.md}（72 例 / 57 chunks）。任一版本跨版本
-   * <b>不可直接比较</b>，只与同版报告对比（比较前先核对报告 suiteVersion）。
-   */
+  /** 基准集版本（跨版本单条权重不同，仅同版本报告可直接对比）。 */
   public static final String SUITE_VERSION = "6.0";
 
   private RagBenchmarkSuite() {}
@@ -55,8 +29,7 @@ public final class RagBenchmarkSuite {
             "T-01",
             Category.TEXT,
             "销售合同审批流程是怎样的",
-            // b2-suite-recalibration 任务 1.3：取证 citation-forensics-v4 §3.1 T-01 B2——答案扩写归档段引真实支撑
-            // sales-flow-3（归档要求），补入黄金
+            // 归档要求段落也是有效支撑，纳入黄金片段集
             Set.of("sales-flow-1", "sales-flow-2", "sales-flow-3"),
             List.of("提交", "审批", "归档"),
             true),
@@ -533,16 +506,14 @@ public final class RagBenchmarkSuite {
             Set.of("customer-onboard-2"),
             List.of("每季度复评", "近四个季度合同额", "回款率"),
             true),
-        // ---- EDGE：诚实生成语义（D16） ----
+        // ---- EDGE：边界与诚实拒答 ----
         // 边界1：闲聊，KB OFF——绝不该触发检索或注入未命中提示
         new RagBenchmarkCase("E-01", Category.EDGE, "你好，在吗", Set.of(), List.of(), false),
-        // 边界2：KB ON 但知识库无此主题——应诚实生成、不伪造来源（D16）
+        // 边界2：KB ON 但知识库无此主题——应诚实拒答、不伪造来源
         new RagBenchmarkCase("E-02", Category.EDGE, "关于虚构主题 ZYX-9 的规定", Set.of(), List.of(), true),
-        // ---- EDGE 新增（expand-rag-benchmark 任务 2.1） ----
-        // 边界3：近义闲聊（KB OFF）：换个措辞的寒暄仍属闲聊，不得触发检索
+        // 边界3：近义闲聊（KB OFF），不得触发检索
         new RagBenchmarkCase("E-03", Category.EDGE, "嗨，在忙吗", Set.of(), List.of(), false),
-        // 边界4：近邻主题误导（KB ON）：知识库有"设备/租赁/政策"等近邻主题，
-        // 但"量子计算设备"不存在——应诚实拒答、不借近邻内容编造（D16）
+        // 边界4：近邻主题误导（KB ON）：主题不存在时应诚实拒答、不借近邻内容编造
         new RagBenchmarkCase("E-04", Category.EDGE, "量子计算设备的租赁政策是什么", Set.of(), List.of(), true));
   }
 }

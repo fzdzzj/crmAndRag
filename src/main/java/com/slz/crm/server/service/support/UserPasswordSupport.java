@@ -10,12 +10,7 @@ import com.slz.crm.server.mapper.UserMapper;
 import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 
-/**
- * 自服务改密支持逻辑（harden-user-password-and-privacy 任务 1.2）。
- *
- * <p>拆自 {@code UserServiceImpl} 以收敛 NCSS：核验原密码、拒绝新旧密码相同后哈希落库， 并输出安全审计日志。改密前必须先通过原密码校验，
- * 防止会话被劫持后静默接管账号。
- */
+/** 自服务改密支持逻辑：核验原密码并禁止新旧密码相同后哈希落库，防止会话劫持后静默接管账号。 */
 @Slf4j
 public final class UserPasswordSupport {
 

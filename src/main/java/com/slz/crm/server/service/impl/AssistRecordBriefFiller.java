@@ -11,11 +11,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/**
- * 协助列表内容回填（tighten-pmd-residual-325 任务 6.5，拆自 AssistRequestServiceImpl）。
- *
- * <p>归属：待我协助/我发起的协助列表的 {@code fillRecordContent}。把采集到的来源记录摘要与公司/联系人名称回填到 VO。 只读，不写库、不带事务注解、不新开事务。
- */
+/** 协助列表内容回填器（只读无事务）：将来源摘要与公司/联系人名称填充至协助 VO。 */
 class AssistRecordBriefFiller {
 
   private final AssistRecordBriefCollector briefCollector;
