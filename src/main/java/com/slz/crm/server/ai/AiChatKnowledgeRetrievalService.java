@@ -183,14 +183,71 @@ public class AiChatKnowledgeRetrievalService {
     return configured == null || configured < 1 ? DEFAULT_TOP_K : configured;
   }
 
-  private String toPromptContext(String context) {
-    return """
-                【知识库检索】请优先使用以下片段；引用承重结论时在句尾使用 [编号]，\
-                片段未支撑的内容不要编造来源。
+  private static final String KNOWLEDGE_HEADER =
+      """
+      【知识库检索】请优先使用以下片段；引用承重结论时在句尾使用 [编号]，\
+      片段未支撑的内容不要编造来源。""";
 
-                %s"""
-        .formatted(context.trim());
+  private String toPromptContext(String context) {
+    return KNOWLEDGE_HEADER + "\n\n" + context.trim();
   }
+
+  /** 将合并后的上下文按编号段拆分为结构化证据条目，供最终上下文预算统一排序与重编号。 */
+  public static List<EvidenceItem> parseEvidenceItems(RetrievalOutcome outcome) {
+    List<EvidenceItem> items = new ArrayList<>();
+    if (outcome != null
+        && outcome.hasSources()
+        && outcome.context() != null
+        && !outcome.context().isBlank()) {
+      String text = outcome.context();
+      List<SourceReference> sources = outcome.sources();
+      java.util.regex.Matcher matcher =
+          java.util.regex.Pattern.compile("(?m)^\\[(\\d+)]\\s*").matcher(text);
+      List<int[]> spans = new ArrayList<>();
+      List<Integer> numbers = new ArrayList<>();
+      while (matcher.find()) {
+        numbers.add(Integer.parseInt(matcher.group(1)));
+        spans.add(new int[] {matcher.start(), matcher.end()});
+      }
+      if (spans.size() == sources.size()) {
+        for (int i = 0; i < spans.size(); i++) {
+          int bodyStart = spans.get(i)[1];
+          int bodyEnd = i + 1 < spans.size() ? spans.get(i + 1)[0] : text.length();
+          String body = stripSectionHeaderTail(text.substring(bodyStart, bodyEnd)).trim();
+          SourceReference source = sources.get(i);
+          SourceKind kind = isBusinessSource(source) ? SourceKind.BUSINESS : SourceKind.KNOWLEDGE;
+          items.add(new EvidenceItem(kind, numbers.get(i), source, body));
+        }
+      }
+    }
+    return items;
+  }
+
+  private static String stripSectionHeaderTail(String segment) {
+    int businessHeaderIdx = segment.indexOf("【业务数据检索】");
+    String result = businessHeaderIdx >= 0 ? segment.substring(0, businessHeaderIdx) : segment;
+    return result;
+  }
+
+  private static final java.util.Set<String> BUSINESS_SOURCE_TYPES =
+      java.util.Set.of(
+          "CUSTOMER", "BUSINESS_ACTIVITY", "SALES_OPPORTUNITY", "CONTRACT", "CONTACT_TASK");
+
+  static boolean isBusinessSource(SourceReference source) {
+    return source != null
+        && source.sourceType() != null
+        && BUSINESS_SOURCE_TYPES.contains(source.sourceType());
+  }
+
+  /** 证据来源大类。 */
+  public enum SourceKind {
+    KNOWLEDGE,
+    BUSINESS
+  }
+
+  /** 单条结构化检索证据（正文与 SourceReference 绑定）。 */
+  public record EvidenceItem(
+      SourceKind kind, int originalNumber, SourceReference source, String bodyText) {}
 
   public enum RetrievalStatus {
     DISABLED,

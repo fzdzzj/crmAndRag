@@ -1,14 +1,11 @@
 package com.slz.crm.server.ai;
 
 import com.slz.crm.platform.contract.SourceReference;
-import com.slz.crm.platform.contract.TokenUsageRecord;
 import com.slz.crm.platform.contract.TokenUsageRecorder;
-import com.slz.crm.platform.contract.TokenUsageType;
+import com.slz.crm.platform.token.TokenBudgetService;
 import java.util.List;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -23,6 +20,7 @@ class AiChatStreamFinalizer {
   private final AiChatPromptService promptService;
   private final Supplier<AiMemoryOrchestrator> memoryOrchestratorSupplier;
   private final Supplier<TokenUsageRecorder> tokenUsageRecorderSupplier;
+  private final Supplier<TokenBudgetService> tokenBudgetServiceSupplier;
   private final Supplier<SelfRagReflector> reflectorSupplier;
 
   /** 引用对齐阈值（fix-citation-threshold-config 任务 1.2）：每次收尾实时解析，运营改配置即热生效。 */
@@ -42,6 +40,32 @@ class AiChatStreamFinalizer {
       Supplier<SelfRagReflector> reflectorSupplier,
       Supplier<CitationThresholds> citationThresholdsSupplier,
       String modelName) {
+    this(
+        eventWriter,
+        assistantMessageStore,
+        aiStreamRegistry,
+        metrics,
+        promptService,
+        memoryOrchestratorSupplier,
+        tokenUsageRecorderSupplier,
+        () -> null,
+        reflectorSupplier,
+        citationThresholdsSupplier,
+        modelName);
+  }
+
+  AiChatStreamFinalizer(
+      AiChatSseEventWriter eventWriter,
+      AiAssistantMessageStore assistantMessageStore,
+      AiStreamRegistry aiStreamRegistry,
+      AiChatMetrics metrics,
+      AiChatPromptService promptService,
+      Supplier<AiMemoryOrchestrator> memoryOrchestratorSupplier,
+      Supplier<TokenUsageRecorder> tokenUsageRecorderSupplier,
+      Supplier<TokenBudgetService> tokenBudgetServiceSupplier,
+      Supplier<SelfRagReflector> reflectorSupplier,
+      Supplier<CitationThresholds> citationThresholdsSupplier,
+      String modelName) {
     this.eventWriter = eventWriter;
     this.assistantMessageStore = assistantMessageStore;
     this.aiStreamRegistry = aiStreamRegistry;
@@ -49,6 +73,8 @@ class AiChatStreamFinalizer {
     this.promptService = promptService;
     this.memoryOrchestratorSupplier = memoryOrchestratorSupplier;
     this.tokenUsageRecorderSupplier = tokenUsageRecorderSupplier;
+    this.tokenBudgetServiceSupplier =
+        tokenBudgetServiceSupplier == null ? () -> null : tokenBudgetServiceSupplier;
     this.reflectorSupplier = reflectorSupplier;
     this.citationThresholdsSupplier =
         citationThresholdsSupplier == null
@@ -89,9 +115,11 @@ class AiChatStreamFinalizer {
     return sendFailureGuard.sendBufferedEvent(eventWriter, activeStream, event, data);
   }
 
-  /** 起始事件写失败已由守卫认领终态：保留 generation 供 Last-Event-ID 终态重放，并删除空占位消息。 */
+  /** 起始事件写失败已由守卫认领终态：保留 generation 供 Last-Event-ID 终态重放，并删除空占位消息与释放预留额度。 */
   void finishInitialWriteFailure(AiStreamRegistry.ActiveStream activeStream) {
     if (activeStream.isFinished()) {
+      AiChatBudgetFallbackSupport.releaseTokenBudget(
+          tokenBudgetServiceSupplier.get(), activeStream);
       aiStreamRegistry.retainForTerminalReplay(activeStream);
       assistantMessageStore.deleteIfEmpty(activeStream.getAssistantMessageId());
     }
@@ -130,10 +158,13 @@ class AiChatStreamFinalizer {
   void finishSuperseded(AiStreamRegistry.ActiveStream activeStream) {
     try {
       if (activeStream.tryMarkFinished()) {
+        AiChatBudgetFallbackSupport.cancelActiveTurnBudget(activeStream);
         metrics.recordCancelled(
             activeStream, streamModel(activeStream), streamFallback(activeStream));
         String partial = activeStream.getPartialAnswer().toString();
-        persistAssistantMessage(activeStream, partial, "{\"interrupted\":true}", null, true);
+        Usage usage = AiChatBudgetFallbackSupport.accumulatedUsage(activeStream);
+        persistAssistantMessage(activeStream, partial, "{\"interrupted\":true}", usage, true);
+        recordTokenUsage(activeStream, streamModel(activeStream), usage, false);
         disposeSubscription(activeStream);
         try {
           sendBufferedEvent(
@@ -189,39 +220,65 @@ class AiChatStreamFinalizer {
 
   /** 中断口径落库（错误处置链使用）：payload 标记 interrupted，空内容时删除占位消息。 */
   void persistInterrupted(AiStreamRegistry.ActiveStream activeStream, String content) {
-    persistAssistantMessage(activeStream, content, "{\"interrupted\":true}", null, true);
+    persistAssistantMessage(
+        activeStream,
+        content,
+        "{\"interrupted\":true}",
+        AiChatBudgetFallbackSupport.accumulatedUsage(activeStream),
+        true);
   }
 
   /** 静态兜底口径落库（错误处置链使用）：payload 标记 fallback，不因空内容删除。 */
   void persistFallbackMessage(AiStreamRegistry.ActiveStream activeStream, String content) {
-    persistAssistantMessage(activeStream, content, "{\"fallback\":true}", null, false);
+    persistAssistantMessage(
+        activeStream,
+        content,
+        "{\"fallback\":true}",
+        AiChatBudgetFallbackSupport.accumulatedUsage(activeStream),
+        false);
+  }
+
+  /** 预算触顶但已有部分输出或证据时的审计落库与引用提取。 */
+  void persistBudgetExhaustedEvidence(
+      AiStreamRegistry.ActiveStream activeStream,
+      String effectiveModel,
+      String content,
+      Usage usage,
+      List<AiReferenceCollector.Reference> references,
+      List<SourceReference> sources,
+      List<Integer> citations) {
+    AiChatStreamContext context = activeStream.getContext();
+    long costMs = context == null ? 0L : System.currentTimeMillis() - context.roundStart();
+    persistAssistantMessage(
+        activeStream,
+        content,
+        eventWriter.toAuditJson(
+            effectiveModel,
+            promptService.getPromptVersion(),
+            promptService.getPromptSource().name(),
+            costMs,
+            usage,
+            references,
+            sources,
+            citations),
+        usage,
+        false);
   }
 
   /** 上报流式对话 usage；工具环与普通对话共用同一口径。 */
-  private void recordTokenUsage(
-      AiStreamRegistry.ActiveStream activeStream, String model, Usage usage) {
-    TokenUsageRecorder recorder = tokenUsageRecorderSupplier.get();
-    if (recorder != null && usage != null) {
-      AiChatStreamContext context = activeStream.getContext();
-      Long userId = context.currentUser() == null ? null : context.currentUser().getId();
-      long promptTokens = usage.getPromptTokens() == null ? 0 : usage.getPromptTokens();
-      long completionTokens = usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens();
-      long totalTokens =
-          usage.getTotalTokens() == null ? promptTokens + completionTokens : usage.getTotalTokens();
-      if (promptTokens > 0 || completionTokens > 0 || totalTokens > 0) {
-        recorder.record(
-            new TokenUsageRecord(
-                model,
-                userId == null ? "user:system" : "user:" + userId,
-                String.valueOf(activeStream.getSessionId()),
-                null,
-                TokenUsageType.CHAT,
-                promptTokens,
-                completionTokens,
-                totalTokens,
-                true));
-      }
-    }
+  void recordTokenUsage(AiStreamRegistry.ActiveStream activeStream, String model, Usage usage) {
+    recordTokenUsage(activeStream, model, usage, true);
+  }
+
+  void recordTokenUsage(
+      AiStreamRegistry.ActiveStream activeStream, String model, Usage usage, boolean success) {
+    AiChatBudgetFallbackSupport.settleOrRecordUsage(
+        activeStream,
+        model,
+        usage,
+        success,
+        tokenUsageRecorderSupplier.get(),
+        tokenBudgetServiceSupplier.get());
   }
 
   List<Integer> extractCitations(String content, List<SourceReference> sources) {
@@ -232,18 +289,6 @@ class AiChatStreamFinalizer {
   private CitationThresholds resolveCitationThresholds() {
     CitationThresholds resolved = citationThresholdsSupplier.get();
     return resolved == null ? CitationThresholds.defaults() : resolved;
-  }
-
-  private String lastUserMessage(List<Message> messages) {
-    String result = "";
-    for (int index = messages.size() - 1; index >= 0; index--) {
-      Message message = messages.get(index);
-      if (message instanceof UserMessage userMessage && userMessage.getText() != null) {
-        result = userMessage.getText();
-        break;
-      }
-    }
-    return result;
   }
 
   private SelfRagResult applySelfRag(
@@ -315,7 +360,7 @@ class AiChatStreamFinalizer {
           memoryOrchestrator.onRoundCompleted(
               sessionId,
               context.currentUser() == null ? null : context.currentUser().getId(),
-              lastUserMessage(context.messages()),
+              AiChatBudgetFallbackSupport.lastUserMessage(context.messages()),
               content);
         }
         if (sendBufferedEvent(

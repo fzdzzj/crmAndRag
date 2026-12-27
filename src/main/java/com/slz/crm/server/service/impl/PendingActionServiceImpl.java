@@ -117,14 +117,19 @@ public class PendingActionServiceImpl
   @Override
   @Transactional(rollbackFor = Exception.class)
   public AiDraftResult mergeDraft(String pendingId, Long userId, String incrementJson) {
+    return mergeDraft(pendingId, userId, null, null, incrementJson);
+  }
+
+  @Override
+  @Transactional(rollbackFor = Exception.class)
+  public AiDraftResult mergeDraft(
+      String pendingId, Long userId, Long sessionId, String actionType, String incrementJson) {
     AiPendingActionEntity entity =
         PendingActionGuards.getOwnedEntity(
             pendingId, userId, id -> getByPendingIdForUpdate(id, userId));
-
-    if (!PendingActionStatus.DRAFTING.getValue().equals(entity.getStatus())) {
-
-      throw new BaseException(ErrorCode.PARAM_REQUIRED, "当前状态不可合并参数");
-    }
+    PendingActionGuards.validateMergeContext(
+        entity, sessionId, actionType, PendingActionStatus.DRAFTING.getValue());
+    requireUnexpired(entity, pendingId);
 
     // 合并增量参数到 payload（增量覆盖/补入）
     String mergedPayload =
@@ -271,6 +276,7 @@ public class PendingActionServiceImpl
             .eq("pending_id", pendingId)
             .in(
                 "status",
+                PendingActionStatus.DRAFTING.getValue(),
                 PendingActionStatus.PENDING.getValue(),
                 PendingActionStatus.FAILED.getValue())
             .lt("expire_time", LocalDateTime.now())

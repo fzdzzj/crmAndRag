@@ -11,8 +11,10 @@ import com.slz.crm.platform.contract.TokenUsageRecorder;
 import com.slz.crm.platform.contract.TokenUsageType;
 import com.slz.crm.pojo.entity.AiConversationMemoryEntity;
 import com.slz.crm.pojo.entity.AiMessageEntity;
+import com.slz.crm.server.properties.AiProperties;
 import com.slz.crm.server.service.AiConversationMemoryService;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,23 +32,20 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * 会话记忆加工编排器。
+ * 会话记忆加工编排器（基于消息覆盖位置的增量摘要 + 单值意图 + 检索事实）。
  *
- * <p>意图/摘要是可失败的旁路任务：旁路执行器缺失或饱和时直接跳过；单飞去重由本类按会话 CAS。
- *
- * <p>单副本假设：无锁单机调度（Spring @Scheduled，无分布式锁），多副本部署会重复清理与重复加工会话记忆。
+ * <p>单副本假设：无锁单机调度（Spring @Scheduled，无分布式锁），多副本部署会重复清理与重复加工会话记忆
  */
 @Slf4j
 @Component
-// 测试环境可关闭定时调度，生产默认开启（matchIfMissing=true）
 @ConditionalOnProperty(
     name = "crm.ai.scheduled-enabled",
     havingValue = "true",
     matchIfMissing = true)
 public class AiMemoryOrchestrator {
 
-  private static final int SUMMARY_TRIGGER_MESSAGE_COUNT = 12;
-  private static final int SUMMARY_SOURCE_MESSAGE_COUNT = 12;
+  private static final int DEFAULT_HISTORY_ROUNDS = 10;
+  private static final int SUMMARY_HISTORY_SCAN_EXTRA = 60;
   private static final int SUMMARY_MAX_CHARS = 2000;
   private static final int INTENT_MAX_CHARS = 200;
   private static final int MAX_FACTS = 8;
@@ -54,6 +53,9 @@ public class AiMemoryOrchestrator {
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
   @Autowired private AiConversationMemoryService memoryService;
+
+  @Autowired(required = false)
+  private AiProperties aiProperties;
 
   @Autowired(required = false)
   private ObjectProvider<BypassTaskExecutor> bypassExecutorProvider;
@@ -70,11 +72,9 @@ public class AiMemoryOrchestrator {
   @Value("${crm.ai.memory-fact-score-threshold:0.75}")
   private double memoryFactScoreThreshold = 0.75;
 
-  /** 会话级摘要 CAS；value 语义便于任务未入队/结束时精准清理。 */
   private final Map<Long, AtomicBoolean> summaryInFlight = new ConcurrentHashMap<>();
-
-  /** 会话级意图 CAS。 */
   private final Map<Long, AtomicBoolean> intentInFlight = new ConcurrentHashMap<>();
+  private final IncrementalSummarySupport summarySupport = new IncrementalSummarySupport();
 
   /** 一轮回答完成后触发加工；主答线程只做 CAS/提交，绝不等待模型调用。 */
   public void onRoundCompleted(
@@ -108,74 +108,98 @@ public class AiMemoryOrchestrator {
             .filter(line -> !line.isBlank())
             .limit(MAX_FACTS_PER_UPDATE)
             .toList();
-    AiConversationMemoryEntity memory = null;
     if (!extracted.isEmpty()) {
       memoryService.ensureMemory(sessionId, userId);
-      memory = memoryService.findBySessionId(sessionId);
+      AiConversationMemoryEntity memory = memoryService.findBySessionId(sessionId);
+      if (memory != null) {
+        persistExtractedFacts(sessionId, memory, extracted);
+      }
     }
-    if (memory != null) {
-      List<String> facts = parseFacts(memory.getFacts());
-      for (String fact : extracted) {
-        if (!facts.contains(fact)) {
-          facts.add(fact);
-        }
+  }
+
+  private void persistExtractedFacts(
+      Long sessionId, AiConversationMemoryEntity memory, List<String> extracted) {
+    List<String> facts = parseFacts(memory.getFacts());
+    for (String fact : extracted) {
+      if (!facts.contains(fact)) {
+        facts.add(fact);
       }
-      // 超上限按插入序淘汰，保证旧事实不会无限累积。
-      while (facts.size() > MAX_FACTS) {
-        facts.remove(0);
-      }
-      boolean serialized = false;
-      try {
-        memory.setFacts(OBJECT_MAPPER.writeValueAsString(facts));
-        serialized = true;
-      } catch (JsonProcessingException exception) {
-        log.warn("AI 会话事实序列化失败，跳过更新: sessionId={}", sessionId, exception);
-      }
-      if (serialized) {
-        memoryService.updateMemory(memory);
-      }
+    }
+    while (facts.size() > MAX_FACTS) {
+      facts.remove(0);
+    }
+    try {
+      memory.setFacts(OBJECT_MAPPER.writeValueAsString(facts));
+      memoryService.updateMemory(memory);
+    } catch (JsonProcessingException exception) {
+      log.warn("AI 会话事实序列化失败，跳过更新: sessionId={}", sessionId, exception);
     }
   }
 
   /** 清理长期未更新的记忆加工品；ai_message 原文保留，不影响历史查看。 */
   @Scheduled(fixedDelayString = "${crm.ai.memory-cleanup-interval-ms:300000}")
   public void cleanupExpiredMemories() {
+    summarySupport.clearAllCursors();
     memoryService.deleteExpiredBefore(LocalDateTime.now().minusSeconds(memoryTtlSeconds));
+  }
+
+  /** 返回当前进程记录的会话摘要覆盖消息 ID（0 表示尚未覆盖任何出窗消息）。 */
+  public long getSummaryCoveredMessageId(Long sessionId) {
+    return summarySupport.getCoveredMessageId(sessionId);
   }
 
   private List<String> parseFacts(String factsJson) {
     List<String> result;
     if (factsJson == null || factsJson.isBlank()) {
-      result = new java.util.ArrayList<>();
+      result = new ArrayList<>();
     } else {
       try {
         List<String> facts =
             OBJECT_MAPPER.readValue(factsJson, new TypeReference<List<String>>() {});
-        result = new java.util.ArrayList<>(facts == null ? List.of() : facts);
+        result = new ArrayList<>(facts == null ? List.of() : facts);
       } catch (JsonProcessingException exception) {
         log.warn("AI 会话事实 JSON 解析失败，按空列表处理", exception);
-        result = new java.util.ArrayList<>();
+        result = new ArrayList<>();
       }
     }
     return result;
   }
 
+  private int rawWindowMessageLimit() {
+    int rounds =
+        aiProperties == null
+                || aiProperties.getMaxHistoryRounds() == null
+                || aiProperties.getMaxHistoryRounds() <= 0
+            ? DEFAULT_HISTORY_ROUNDS
+            : aiProperties.getMaxHistoryRounds();
+    return rounds * 2;
+  }
+
   private void triggerSummary(Long sessionId, Long userId) {
-    List<AiMessageEntity> messages =
-        memoryService.restoreRecentProjection(sessionId, SUMMARY_TRIGGER_MESSAGE_COUNT + 1);
-    if (messages.size() <= SUMMARY_TRIGGER_MESSAGE_COUNT) {
-      return;
-    }
-    AtomicBoolean state =
-        summaryInFlight.computeIfAbsent(sessionId, ignored -> new AtomicBoolean());
-    if (state.compareAndSet(false, true)) {
-      List<AiMessageEntity> source =
-          memoryService.restoreRecentProjection(sessionId, SUMMARY_SOURCE_MESSAGE_COUNT);
-      BypassTaskExecutor executor = getBypassExecutor();
-      if (executor == null
-          || !executor.tryExecute(() -> compressSummary(sessionId, userId, source, state))) {
-        // 任务未入队时 finally 不会执行；这里必须立即复位，否则该会话摘要被永久跳过。
-        release(summaryInFlight, sessionId, state);
+    int rawWindowMessages = rawWindowMessageLimit();
+    List<AiMessageEntity> projection =
+        memoryService.restoreRecentProjection(
+            sessionId, rawWindowMessages + SUMMARY_HISTORY_SCAN_EXTRA);
+    if (projection.size() > rawWindowMessages) {
+      List<AiMessageEntity> outOfWindow =
+          projection.subList(0, projection.size() - rawWindowMessages);
+      long coveredId = summarySupport.getCoveredMessageId(sessionId);
+      List<AiMessageEntity> deltaTurns =
+          summarySupport.selectUncoveredCompleteTurns(outOfWindow, coveredId);
+      if (!deltaTurns.isEmpty()) {
+        long targetCoveredId = summarySupport.resolveTargetCursor(deltaTurns, coveredId);
+        AtomicBoolean state =
+            summaryInFlight.computeIfAbsent(sessionId, ignored -> new AtomicBoolean());
+        if (state.compareAndSet(false, true)) {
+          BypassTaskExecutor executor = getBypassExecutor();
+          if (executor == null
+              || !executor.tryExecute(
+                  () ->
+                      compressSummaryIncremental(
+                          sessionId, userId, deltaTurns, coveredId, targetCoveredId, state))) {
+            release(summaryInFlight, sessionId, state);
+          }
+        }
       }
     }
   }
@@ -196,32 +220,46 @@ public class AiMemoryOrchestrator {
     return bypassExecutorProvider == null ? null : bypassExecutorProvider.getIfAvailable();
   }
 
-  @SuppressWarnings("PMD.AvoidCatchingGenericException") // LLM摘要外呼+持久化多源，失败跳过本轮
-  private void compressSummary(
-      Long sessionId, Long userId, List<AiMessageEntity> messages, AtomicBoolean state) {
+  @SuppressWarnings("PMD.AvoidCatchingGenericException") // LLM增量摘要外呼+持久化多源，失败保留旧摘要与旧游标
+  private void compressSummaryIncremental(
+      Long sessionId,
+      Long userId,
+      List<AiMessageEntity> deltaTurns,
+      long expectedCursor,
+      long targetCoveredId,
+      AtomicBoolean state) {
     try {
-      String source = buildSource(messages);
-      if (source.isBlank()) {
-        return;
+      AiConversationMemoryEntity current = memoryService.findBySessionId(sessionId);
+      String userInput =
+          current == null
+              ? null
+              : summarySupport.buildIncrementalInput(current.getSummary(), deltaTurns);
+      if (userInput != null && summarySupport.getCoveredMessageId(sessionId) < targetCoveredId) {
+        String instruction =
+            """
+            请把「已有历史摘要」与「新增待合并的早期完整对话」增量合并成一份事实性历史摘要，\
+            必须保留客户、合同、商机、金额、时间、关键约束与待办；不写客套话，不超过 2000 字。
+            """;
+        ModelCallResult<String> result =
+            callModel(userId, sessionId, TokenUsageType.SUMMARY, instruction, userInput);
+        String generatedSummary = AiThinkTagStripper.strip(result.content()).trim();
+        if (!generatedSummary.isBlank()) {
+          String summary = clampText(generatedSummary, SUMMARY_MAX_CHARS);
+          summarySupport.commitWithMonotonicCursor(
+              memoryService, sessionId, expectedCursor, targetCoveredId, summary);
+        }
       }
-      String prompt =
-          """
-                    请把以下 CRM 助手对话压缩成一份事实性历史摘要，保留客户、合同、商机、金额、时间和待办；\
-                    不写客套话，不超过 2000 字。
-                    """;
-      ModelCallResult<String> result =
-          callModel(userId, sessionId, TokenUsageType.SUMMARY, prompt, source);
-      String generatedSummary = AiThinkTagStripper.strip(result.content()).trim();
-      String summary =
-          generatedSummary.length() > SUMMARY_MAX_CHARS
-              ? generatedSummary.substring(0, SUMMARY_MAX_CHARS)
-              : generatedSummary;
-      updateMemoryField(sessionId, memory -> memory.setSummary(summary));
     } catch (Exception exception) {
-      log.warn("AI 会话摘要加工失败，跳过本轮: sessionId={}", sessionId, exception);
+      log.warn("AI 会话增量摘要加工失败，保留原摘要与覆盖位置: sessionId={}", sessionId, exception);
     } finally {
       release(summaryInFlight, sessionId, state);
     }
+  }
+
+  void commitSummaryWithMonotonicCursor(
+      Long sessionId, long expectedCursor, long targetCoveredId, String summary) {
+    summarySupport.commitWithMonotonicCursor(
+        memoryService, sessionId, expectedCursor, targetCoveredId, summary);
   }
 
   @SuppressWarnings("PMD.AvoidCatchingGenericException") // LLM意图外呼+持久化多源，失败跳过本轮
@@ -229,16 +267,13 @@ public class AiMemoryOrchestrator {
     try {
       String prompt =
           """
-                    请从用户输入中抽取当前单值业务意图，输出一行不超过 200 字的短语；\
-                    不要解释，不要输出 JSON。
-                    """;
+          请从用户输入中抽取当前单值业务意图，输出一行不超过 200 字的短语；\
+          不要解释，不要输出 JSON。
+          """;
       ModelCallResult<String> result =
           callModel(userId, sessionId, TokenUsageType.INTENT, prompt, userMessage);
-      String generatedIntent = AiThinkTagStripper.strip(result.content()).trim();
       String intent =
-          generatedIntent.length() > INTENT_MAX_CHARS
-              ? generatedIntent.substring(0, INTENT_MAX_CHARS)
-              : generatedIntent;
+          clampText(AiThinkTagStripper.strip(result.content()).trim(), INTENT_MAX_CHARS);
       if (!intent.isBlank()) {
         updateMemoryField(sessionId, memory -> memory.setIntent(intent));
       }
@@ -265,27 +300,16 @@ public class AiMemoryOrchestrator {
   private void updateMemoryField(
       Long sessionId, java.util.function.Consumer<AiConversationMemoryEntity> updater) {
     AiConversationMemoryEntity memory = memoryService.findBySessionId(sessionId);
-    if (memory == null) {
-      return;
-    }
-    updater.accept(memory);
-    boolean updated = memoryService.updateMemory(memory);
-    if (!updated) {
-      // 乐观锁冲突说明有更新的加工结果；旧任务按设计拒绝降级，不重试覆盖。
-      log.info("AI 会话记忆更新乐观锁冲突，跳过: sessionId={}", sessionId);
+    if (memory != null) {
+      updater.accept(memory);
+      if (!memoryService.updateMemory(memory)) {
+        log.info("AI 会话记忆更新乐观锁冲突，跳过: sessionId={}", sessionId);
+      }
     }
   }
 
-  private String buildSource(List<AiMessageEntity> messages) {
-    StringBuilder source = new StringBuilder();
-    for (AiMessageEntity message : messages) {
-      String content = AiThinkTagStripper.strip(message.getContent());
-      if (content.isBlank()) {
-        continue;
-      }
-      source.append("user".equals(message.getRole()) ? "用户：" : "助手：").append(content).append('\n');
-    }
-    return source.toString();
+  private String clampText(String text, int maxChars) {
+    return text.length() > maxChars ? text.substring(0, maxChars) : text;
   }
 
   private void release(Map<Long, AtomicBoolean> states, Long sessionId, AtomicBoolean state) {
@@ -297,19 +321,18 @@ public class AiMemoryOrchestrator {
       Long userId, Long sessionId, TokenUsageType type, ModelCallResult<String> result) {
     TokenUsageRecorder recorder =
         tokenUsageRecorderProvider == null ? null : tokenUsageRecorderProvider.getIfAvailable();
-    if (recorder == null) {
-      return;
+    if (recorder != null) {
+      recorder.record(
+          new TokenUsageRecord(
+              result.model(),
+              userId == null ? "user:system" : "user:" + userId,
+              String.valueOf(sessionId),
+              null,
+              type,
+              result.promptTokens(),
+              result.completionTokens(),
+              result.totalTokens(),
+              true));
     }
-    recorder.record(
-        new TokenUsageRecord(
-            result.model(),
-            userId == null ? "user:system" : "user:" + userId,
-            String.valueOf(sessionId),
-            null,
-            type,
-            result.promptTokens(),
-            result.completionTokens(),
-            result.totalTokens(),
-            true));
   }
 }

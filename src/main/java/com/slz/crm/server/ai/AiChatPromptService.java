@@ -86,7 +86,7 @@ public class AiChatPromptService {
     promptVersion = sha256Prefix(systemPrompt);
   }
 
-  /** 一次完成记忆读取与短问改写，供检索与消息组装两段复用。 */
+  /** 一次完成记忆读取与短问改写，供检索与消息组装两段复用；原始问题与改写结果分离保留。 */
   public PreparedTurn prepareTurn(Long sessionId, String message) {
     AiConversationMemoryEntity memory =
         conversationMemoryService == null
@@ -94,10 +94,11 @@ public class AiChatPromptService {
             : conversationMemoryService.findBySessionId(sessionId);
     AiShortQuestionRewriter.RewrittenQuestion rewritten =
         shortQuestionRewriter.rewrite(message, memory, findLastUserQuestion(sessionId));
-    return new PreparedTurn(sessionId, memory, rewritten.clarifyRequired(), rewritten.query());
+    return new PreparedTurn(
+        sessionId, memory, rewritten.clarifyRequired(), rewritten.query(), message);
   }
 
-  /** 组装对话消息列表并在超限时裁剪最旧历史；{@code retrievalContextInjected} 为 false 时由调用方追加检索 SystemMessage。 */
+  /** 组装对话消息列表并在超限时按完整问答对裁剪最旧历史；送模 UserMessage 使用受保护的原始问题。 */
   public PreparedMessages buildMessages(
       Long sessionId, PreparedTurn prepared, String retrievalContext) {
     SystemPromptBuild build =
@@ -105,10 +106,12 @@ public class AiChatPromptService {
     List<Message> messages = new ArrayList<>();
     messages.add(new SystemMessage(build.prompt()));
     messages.addAll(loadHistory(sessionId));
+    String rawQuestion =
+        prepared.originalMessage() != null ? prepared.originalMessage() : prepared.rewrittenQuery();
     messages.add(
         new UserMessage(
             AiChatContentSecuritySupport.secureUserContent(
-                contentSecurityService, sessionId, prepared.rewrittenQuery())));
+                contentSecurityService, sessionId, rawQuestion)));
     boolean injected =
         build.slotInjected() && retrievalContext != null && !retrievalContext.isBlank();
     return new PreparedMessages(applyPromptBudget(messages), injected);
@@ -117,12 +120,22 @@ public class AiChatPromptService {
   /** 系统提示词构建结果：{@code slotInjected}=true 表示检索上下文已随槽位注入成品提示词。 */
   record SystemPromptBuild(String prompt, boolean slotInjected) {}
 
-  /** 单轮准备结果：携带记忆上下文与改写后的检索问句。 */
+  /** 单轮准备结果：携带记忆上下文、仅供检索的改写问句以及受保护的本轮原始问题。 */
   public record PreparedTurn(
       Long sessionId,
       AiConversationMemoryEntity memory,
       boolean clarifyRequired,
-      String rewrittenQuery) {}
+      String rewrittenQuery,
+      String originalMessage) {
+
+    public PreparedTurn(
+        Long sessionId,
+        AiConversationMemoryEntity memory,
+        boolean clarifyRequired,
+        String rewrittenQuery) {
+      this(sessionId, memory, clarifyRequired, rewrittenQuery, rewrittenQuery);
+    }
+  }
 
   /** 消息组装结果：{@code retrievalContextInjected}=true 时调用方不再额外追加检索 SystemMessage。 */
   public record PreparedMessages(List<Message> messages, boolean retrievalContextInjected) {}
@@ -307,18 +320,13 @@ public class AiChatPromptService {
     return history;
   }
 
-  /** 保障 prompt 总量不超过配置上限；超限只牺牲最旧历史，不破坏本轮必要输入。 */
+  public int getPromptMaxChars() {
+    return promptMaxChars;
+  }
+
+  /** 保障 prompt 总量不超过配置上限；超限按完整问答对牺牲最旧历史，不破坏系统约束与本轮原始问题。 */
   private List<Message> applyPromptBudget(List<Message> messages) {
-    int totalLength =
-        messages.stream()
-            .mapToInt(item -> item.getText() == null ? 0 : item.getText().length())
-            .sum();
-    while (totalLength > promptMaxChars && messages.size() > 2) {
-      String removedText = messages.remove(1).getText();
-      totalLength -= removedText == null ? 0 : removedText.length();
-      log.info(
-          "Prompt 超出预算，移除最旧历史: promptMaxChars={}, totalLength={}", promptMaxChars, totalLength);
-    }
+    FinalContextAssembler.trimCompleteHistoryTurns(messages, 1, promptMaxChars);
     return messages;
   }
 

@@ -36,6 +36,21 @@ public class AiProperties {
   /** 工具调用失败修复重试上限（有限次修复） */
   private Integer maxFixRounds = 2;
 
+  /** 单轮生成的总墙钟截止时间（秒）；同一轮重试、备用模型与工具执行共享此截止时间。 */
+  private Integer totalTimeoutSeconds = 180;
+
+  /** 单轮生成允许的模型调用总次数上限（含多步工具循环、重试与备用模型）。 */
+  private Integer maxModelCalls = 14;
+
+  /** 单轮生成允许的工具调用总次数上限（按单次工具调用逐个原子扣减）。 */
+  private Integer maxToolCalls = 10;
+
+  /** 连续无进展重复读调用允许的有界纠偏次数；纠偏后仍重复则停止派发工具。 */
+  private Integer duplicateReadMaxCorrections = 1;
+
+  /** 启用 Token 预算时的单轮估算允许输出 token 数（与 max-tokens 对齐）。 */
+  private Integer budgetEstimatedOutputTokens = 2048;
+
   /** 降级备用模型（主模型失败时切换，空则不降级） */
   private String fallbackModel = "qwen-turbo";
 

@@ -58,9 +58,20 @@ public class TokenUsageRecorderImpl implements TokenUsageRecorder {
   }
 
   @Override
-  @SuppressWarnings("PMD.AvoidCatchingGenericException") // 计量落库容错：ORM+provider+meter多源，失败计数不阻断调用链
   public void record(TokenUsageRecord record) {
+    tryRecord(record);
+  }
+
+  /**
+   * 尝试落库计量记录并返回是否持久化成功；供可重试结算账本判定是否需保留待重试状态。
+   *
+   * @param record 计量记录
+   * @return true 表示数据库插入与指标统计成功；false 表示落库失败（已记失败指标并告警）
+   */
+  @SuppressWarnings("PMD.AvoidCatchingGenericException") // 计量落库容错：ORM+provider+meter多源，失败计数不阻断调用链
+  public boolean tryRecord(TokenUsageRecord record) {
     Objects.requireNonNull(record, "TokenUsageRecord 不能为空");
+    boolean recorded = false;
     try {
       PlatformTokenUsageMapper mapper = mapperProvider.getIfAvailable();
       if (mapper == null) {
@@ -82,6 +93,7 @@ public class TokenUsageRecorderImpl implements TokenUsageRecorder {
                 record.type() == null ? "unknown" : record.type().wireName())
             .increment();
       }
+      recorded = true;
     } catch (Exception exception) {
       meterRegistry
           .counter(
@@ -91,6 +103,7 @@ public class TokenUsageRecorderImpl implements TokenUsageRecorder {
           .increment();
       LOG.warn("Token计量落库失败: model={}, type={}", record.model(), record.type(), exception);
     }
+    return recorded;
   }
 
   private PlatformTokenUsageEntity toEntity(TokenUsageRecord record) {

@@ -1,11 +1,9 @@
 package com.slz.crm.server.service.impl;
 
-import com.slz.crm.common.enumeration.DataScopeLevel;
 import com.slz.crm.common.untils.BaseUnit;
 import com.slz.crm.platform.contract.AssistantChatRequest;
 import com.slz.crm.platform.contract.ModelProvider;
 import com.slz.crm.platform.contract.SseEventName;
-import com.slz.crm.platform.contract.UserContext;
 import com.slz.crm.platform.security.ContentRiskBlockedException;
 import com.slz.crm.platform.token.TokenBudgetService;
 import com.slz.crm.pojo.ao.RoleAO;
@@ -24,6 +22,9 @@ import com.slz.crm.server.ai.AiChatStreamLifecycle;
 import com.slz.crm.server.ai.AiRateLimiter;
 import com.slz.crm.server.ai.AiStreamRegistry;
 import com.slz.crm.server.ai.AiToolRegistry;
+import com.slz.crm.server.ai.FinalContextAssembler;
+import com.slz.crm.server.ai.TurnExecutionBudget;
+import com.slz.crm.server.properties.AiProperties;
 import com.slz.crm.server.service.AiChatService;
 import com.slz.crm.server.service.AiMessageService;
 import com.slz.crm.server.service.AiSessionService;
@@ -35,7 +36,6 @@ import java.util.concurrent.locks.Lock;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,6 +81,9 @@ public class AiChatServiceImpl implements AiChatService {
   /** Token 预算闸（wire-built-unfinished-infra 任务 1.2）：生产 bean 恒在；手工装配单测可缺席 → 闸空跳过。 */
   @Autowired(required = false)
   private TokenBudgetService tokenBudgetService;
+
+  @Autowired(required = false)
+  private AiProperties aiProperties;
 
   @Autowired(required = false)
   private AiChatImageService aiChatImageService;
@@ -242,7 +245,7 @@ public class AiChatServiceImpl implements AiChatService {
       // 接管只顶替注册表；旧流在下一个 shouldAbort 检查点协作退出，此处不需要旧流句柄。
 
       String message = request.message();
-      // 任务 3.2（add-customer-semantic-retrieval）：记忆读取/短问改写一次完成 → 双源检索 → 槽位化消息组装
+      // 任务 3.2（add-customer-semantic-retrieval）：记忆读取/短问改写一次完成 → 双源检索 → 最终预算装配与引用对齐
       AiChatPromptService.PreparedTurn prepared =
           promptService.prepareTurn(finalSessionId, message);
       AiChatKnowledgeRetrievalService.RetrievalOutcome retrieval =
@@ -253,104 +256,96 @@ public class AiChatServiceImpl implements AiChatService {
                   userId,
                   imageVector,
                   request.useKnowledgeBase(),
-                  toUserContext(currentUser));
-      AiChatPromptService.PreparedMessages preparedMessages =
-          promptService.buildMessages(finalSessionId, prepared, retrieval.context());
-      List<Message> messages = preparedMessages.messages();
-      imageContext.ifPresent(
-          context ->
-              messages.add(
-                  1, new SystemMessage(AiChatResumeSupport.toImageContextPrompt(context))));
-      if (!preparedMessages.retrievalContextInjected()
-          && retrieval.context() != null
-          && !retrieval.context().isBlank()) {
-        messages.add(imageContext.isPresent() ? 2 : 1, new SystemMessage(retrieval.context()));
-      }
-      aiMessageService.saveMessage(finalSessionId, "user", "text", message, null);
-      AiMessageEntity assistantMessage = assistantMessageStore.createPlaceholder(finalSessionId);
-      AiStreamRegistry.ActiveStream activeStream =
-          new AiStreamRegistry.ActiveStream(
-              finalSessionId, emitter, java.util.UUID.randomUUID().toString());
-      activeStream.setAssistantMessageId(assistantMessage.getId());
-      boolean startSent =
-          streamLifecycle.sendBufferedEvent(
-              activeStream,
-              "start",
-              eventWriter.toStartJson(
-                  String.valueOf(finalSessionId),
-                  assistantMessage.getId(),
-                  activeStream.getGenerationId()));
-      boolean metaSent =
-          startSent
-              && streamLifecycle.sendBufferedEvent(
-                  activeStream,
-                  "meta",
-                  eventWriter.toMetaJson(
-                      resolveProvider(),
-                      resolveModelName(),
-                      request.useKnowledgeBase(),
-                      request.thinking()));
-      // add-source-citation-and-dashboard 任务 1.1：检索完成后、答案生成前发射 SOURCES 事件
-      // （冻结顺序 start→meta→sources?，业务事件带 SSE id 进重放缓冲）；双源合并列表原样经 toSourcesJson 序列化。
-      boolean sourcesSent =
-          !metaSent
-              || !retrieval.hasSources()
-              || streamLifecycle.sendBufferedEvent(
-                  activeStream,
-                  SseEventName.SOURCES.wireName(),
-                  eventWriter.toSourcesJson(retrieval.sources()));
-      // 起始出站写失败已经由统一守卫认领终态：保留 generation 供 Last-Event-ID 终态重放，不启动模型。
-      if (!startSent || !metaSent || !sourcesSent) {
-        streamLifecycle.finishInitialWriteFailure(activeStream);
+                  FinalContextAssembler.toUserContext(currentUser));
+      FinalContextAssembler.AssembledContext assembled =
+          FinalContextAssembler.assemble(
+              promptService, finalSessionId, prepared, imageContext, retrieval);
+      List<Message> messages = assembled.messages();
+      String generationId = java.util.UUID.randomUUID().toString();
+      if (!AiChatResumeSupport.reserveTurnTokenBudget(
+          tokenBudgetService,
+          aiProperties,
+          environment,
+          userId,
+          generationId,
+          assembled.estimatedInputTokens(),
+          emitter,
+          eventWriter)) {
         return;
       }
+      boolean handedOffToStream = false;
+      try {
+        aiMessageService.saveMessage(finalSessionId, "user", "text", message, null);
+        AiMessageEntity assistantMessage = assistantMessageStore.createPlaceholder(finalSessionId);
+        AiStreamRegistry.ActiveStream activeStream =
+            new AiStreamRegistry.ActiveStream(finalSessionId, emitter, generationId);
+        activeStream.setAssistantMessageId(assistantMessage.getId());
+        boolean startSent =
+            streamLifecycle.sendBufferedEvent(
+                activeStream,
+                "start",
+                eventWriter.toStartJson(
+                    String.valueOf(finalSessionId),
+                    assistantMessage.getId(),
+                    activeStream.getGenerationId()));
+        boolean metaSent =
+            startSent
+                && streamLifecycle.sendBufferedEvent(
+                    activeStream,
+                    "meta",
+                    eventWriter.toMetaJson(
+                        resolveProvider(),
+                        resolveModelName(),
+                        request.useKnowledgeBase(),
+                        request.thinking()));
+        // add-source-citation-and-dashboard 任务 1.1：检索完成后、答案生成前发射 SOURCES 事件
+        // （冻结顺序 start→meta→sources?，业务事件带 SSE id 进重放缓冲）；使用最终预算裁剪对齐后的来源列表。
+        boolean sourcesSent =
+            !metaSent
+                || assembled.finalSources().isEmpty()
+                || streamLifecycle.sendBufferedEvent(
+                    activeStream,
+                    SseEventName.SOURCES.wireName(),
+                    eventWriter.toSourcesJson(assembled.finalSources()));
+        // 起始出站写失败已经由统一守卫认领终态：保留 generation 供 Last-Event-ID 终态重放，不启动模型。
+        if (!startSent || !metaSent || !sourcesSent) {
+          streamLifecycle.finishInitialWriteFailure(activeStream);
+          handedOffToStream = true;
+          return;
+        }
 
-      List<ToolCallback> toolCallbacks = permittedToolCallbacks(currentUser);
-      activeStream.setContext(
-          AiChatStreamContext.initial(
-              finalSessionId,
-              emitter,
-              messages,
-              toolCallbacks,
-              System.currentTimeMillis(),
-              currentUser,
-              request.thinking()));
-      activeStream.setSources(retrieval.sources());
-      aiStreamRegistry.register(finalSessionId, activeStream);
-      AiChatEmitterCallbacks.bind(activeStream, emitter, streamLifecycle);
-      generateTitleAsync(finalSessionId, userId, message, needTitle, activeStream);
-      if (activeStream.isFinished()) {
-        assistantMessageStore.deleteIfEmpty(activeStream.getAssistantMessageId());
-        return;
+        List<ToolCallback> toolCallbacks = permittedToolCallbacks(currentUser);
+        TurnExecutionBudget turnBudget =
+            AiChatResumeSupport.buildTurnBudget(generationId, aiProperties);
+        activeStream.setContext(
+            AiChatStreamContext.initial(
+                finalSessionId,
+                emitter,
+                messages,
+                toolCallbacks,
+                System.currentTimeMillis(),
+                currentUser,
+                request.thinking(),
+                turnBudget));
+        activeStream.setSources(assembled.finalSources());
+        aiStreamRegistry.register(finalSessionId, activeStream);
+        AiChatEmitterCallbacks.bind(activeStream, emitter, streamLifecycle);
+        generateTitleAsync(finalSessionId, userId, message, needTitle, activeStream);
+        if (activeStream.isFinished()) {
+          assistantMessageStore.deleteIfEmpty(activeStream.getAssistantMessageId());
+          return;
+        }
+
+        handedOffToStream = true;
+        streamLifecycle.subscribe(activeStream, activeStream.getContext());
+      } finally {
+        if (!handedOffToStream && tokenBudgetService != null && userId != null) {
+          tokenBudgetService.release(generationId);
+        }
       }
-
-      streamLifecycle.subscribe(activeStream, activeStream.getContext());
     } finally {
       takeoverLock.unlock();
     }
-  }
-
-  /**
-   * 用户身份快照（add-customer-semantic-retrieval 任务 3.2）：userId/roleId/deptId 任一缺失或非正数返回
-   * null（业务检索段跳过，主答走纯知识库路径；缺部门旧账号由知识库检索侧按无授权上下文安全降级）； dataScope 由业务检索实现内现查（getHighestDataScopeLevel
-   * 同源）。
-   */
-  private UserContext toUserContext(RoleAO user) {
-    UserContext result;
-    if (user == null
-        || user.getId() == null
-        || user.getId() <= 0
-        || user.getRoleId() == null
-        || user.getRoleId() <= 0
-        || user.getDeptId() == null
-        || user.getDeptId() <= 0) {
-      result = null;
-    } else {
-      result =
-          new UserContext(
-              user.getId(), user.getRoleId(), user.getDeptId(), DataScopeLevel.NONE, null);
-    }
-    return result;
   }
 
   private void generateTitleAsync(

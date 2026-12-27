@@ -14,12 +14,15 @@ import com.slz.crm.server.ai.AiChatResume;
 import com.slz.crm.server.ai.AiChatSseEventWriter;
 import com.slz.crm.server.ai.AiRateLimiter;
 import com.slz.crm.server.ai.AiStreamRegistry;
+import com.slz.crm.server.ai.TurnExecutionBudget;
+import com.slz.crm.server.properties.AiProperties;
 import com.slz.crm.server.service.AiSessionService;
 import java.util.List;
 import java.util.function.BiConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.Message;
+import org.springframework.core.env.Environment;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /** AI 会话恢复与解析辅助支持类：处理流式续传、sessionId 解析、末条用户消息定位与图片资料块拼装，依赖经参数传入。 */
@@ -130,21 +133,7 @@ final class AiChatResumeSupport {
 
   /** 图片资料块恒定注入；KB 开关不影响图片理解。 */
   static String toImageContextPrompt(AiChatImageUnderstandingService.UnderstandingContext context) {
-    StringBuilder prompt = new StringBuilder(128);
-    prompt.append("【图片资料】");
-    if (context.ocrText() != null && !context.ocrText().isBlank()) {
-      prompt.append("\nOCR：").append(context.ocrText().trim());
-    }
-    if (context.imageSummary() != null && !context.imageSummary().isBlank()) {
-      prompt.append("\n图片摘要：").append(context.imageSummary().trim());
-    }
-    if (context.keyEntities() != null && !context.keyEntities().isEmpty()) {
-      prompt.append("\n关键实体：").append(String.join("、", context.keyEntities()));
-    }
-    if (context.focusedSummary() != null && !context.focusedSummary().isBlank()) {
-      prompt.append("\n问题聚焦：").append(context.focusedSummary().trim());
-    }
-    return prompt.toString();
+    return com.slz.crm.server.ai.FinalContextAssembler.toImageContextPrompt(context);
   }
 
   /* 消息内容空校验：为空发 PARAM_INVALID 错误事件并 complete 会话 */
@@ -235,5 +224,73 @@ final class AiChatResumeSupport {
       }
     }
     return rejected;
+  }
+
+  static TurnExecutionBudget buildTurnBudget(String generationId, AiProperties aiProperties) {
+    long totalSeconds =
+        aiProperties == null
+                || aiProperties.getTotalTimeoutSeconds() == null
+                || aiProperties.getTotalTimeoutSeconds() <= 0
+            ? 180L
+            : aiProperties.getTotalTimeoutSeconds().longValue();
+    int maxModel =
+        aiProperties == null
+                || aiProperties.getMaxModelCalls() == null
+                || aiProperties.getMaxModelCalls() <= 0
+            ? 14
+            : aiProperties.getMaxModelCalls();
+    int maxTools =
+        aiProperties == null
+                || aiProperties.getMaxToolCalls() == null
+                || aiProperties.getMaxToolCalls() < 0
+            ? 10
+            : aiProperties.getMaxToolCalls();
+    int maxDup =
+        aiProperties == null
+                || aiProperties.getDuplicateReadMaxCorrections() == null
+                || aiProperties.getDuplicateReadMaxCorrections() < 0
+            ? 1
+            : aiProperties.getDuplicateReadMaxCorrections();
+    return TurnExecutionBudget.create(generationId, totalSeconds, maxModel, maxTools, maxDup);
+  }
+
+  static boolean reserveTurnTokenBudget(
+      TokenBudgetService tokenBudgetService,
+      AiProperties aiProperties,
+      Environment environment,
+      Long userId,
+      String generationId,
+      int estimatedInputTokens,
+      SseEmitter emitter,
+      AiChatSseEventWriter eventWriter) {
+    boolean allowed = true;
+    if (tokenBudgetService != null && userId != null) {
+      long allowedOutput = resolveAllowedOutputTokens(aiProperties, environment);
+      long estimatedTotal = Math.max(0L, estimatedInputTokens) + allowedOutput;
+      TokenBudgetDecision decision =
+          tokenBudgetService.reserve(
+              generationId,
+              new TokenBudgetRequest(
+                  TokenBudgetScope.USER, "user:" + userId, TokenUsageType.CHAT, estimatedTotal));
+      if (!decision.allowed()) {
+        eventWriter.sendError(
+            emitter,
+            decision.reason(),
+            "Token 预算已用尽，请稍后再试（建议 " + decision.retryAfterSeconds() + " 秒后重试）");
+        emitter.complete();
+        allowed = false;
+      }
+    }
+    return allowed;
+  }
+
+  private static long resolveAllowedOutputTokens(
+      AiProperties aiProperties, Environment environment) {
+    Integer prop = aiProperties == null ? null : aiProperties.getBudgetEstimatedOutputTokens();
+    long result =
+        prop != null && prop > 0
+            ? prop.longValue()
+            : environment.getProperty("spring.ai.chat.options.max-tokens", Long.class, 2048L);
+    return Math.max(0L, result);
   }
 }
