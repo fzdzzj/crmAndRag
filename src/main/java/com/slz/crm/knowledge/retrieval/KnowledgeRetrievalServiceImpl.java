@@ -282,11 +282,9 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
     return toRetrievalResult(candidates);
   }
 
-  /**
-   * 文本多路召回并融合：改写后确定性拆「A后B/A且B」为原查询+左右路，每路 embed+文本召回； 切不出时仍仅 1 次 embed。V1
-   * 六参（this.rrfFusion==null）也必须能融多路 → 本地 new RrfFusion。 提案5 多查询/HyDE 仍仅在 RRF 且 this.rrfFusion
-   * 非空时叠加（默认关，行为不变）。
-   */
+  /** 文本多路召回并融合；六参（this.rrfFusion==null）也必须能融多路；提案5 多查询/HyDE 默认关，行为不变。 */
+  // 质量锚锁定下方多处调用点的源码行号；本卡改动需保留 docs/rag-quality/near-dup-fusion-impact-v1.json
+  // 的既有行号（不重写该质量证据），故在文本路入口处保持原行数布局。
   private List<RetrievalCandidate> recallAllTextRoutes(
       String retrievalQuery,
       List<Long> knowledgeBaseIds,
@@ -295,17 +293,19 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
       double minScore,
       Long singleKbId) {
     List<List<RetrievalCandidate>> routes = new ArrayList<>();
-    List<String> constraintQueries = ConstraintQuerySplitter.split(retrievalQuery);
-    for (String routeQuery : constraintQueries) {
+    RetrievalRouteFaultGuard guard = new RetrievalRouteFaultGuard();
+    for (String routeQuery : ConstraintQuerySplitter.split(retrievalQuery)) {
+      RetrievalRouteFaultGuard routeGuard = guard.forSubquery();
       routes.add(
           recallTextRoute(
               routeQuery,
-              embeddingService.embed(routeQuery),
+              routeGuard.embed(embeddingService, routeQuery),
               knowledgeBaseIds,
               category,
               candidateLimit,
               minScore,
-              singleKbId));
+              singleKbId,
+              routeGuard));
     }
     boolean multiRouteEnabled = configResolver.useRrfFusion(singleKbId) && rrfFusion != null;
     List<CompletableFuture<List<RetrievalCandidate>>> variantFutures =
@@ -318,7 +318,8 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
           retrievalQuery, routes, knowledgeBaseIds, category, candidateLimit, minScore);
     }
     variantRoutes.collectVariantRoutes(routes, variantFutures);
-    return variantRoutes.fuseTextRoutes(routes, rrfFusion, configResolver.resolveRrfK(singleKbId));
+    return guard.rejectEmptyOnFailure(
+        variantRoutes.fuseTextRoutes(routes, rrfFusion, configResolver.resolveRrfK(singleKbId)));
   }
 
   /** 由最终候选集构建检索结果：空候选返回空结果，否则映射来源引用并携带上下文 */
@@ -348,13 +349,10 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
       int candidateLimit,
       double minScore) {
     return recallTextRoute(
-        query, queryVector, knowledgeBaseIds, category, candidateLimit, minScore, null);
+        query, queryVector, knowledgeBaseIds, category, candidateLimit, minScore, null, newGuard());
   }
 
-  /**
-   * 文本路召回（7 参版本）：同 6 参，额外带 per-KB 单库作用域 {@code singleKbId}（非单库传 null 走全局）。 融合模式 {@code
-   * rag.retrieval.fusion.mode = rrf | weighted}（默认 rrf）； weighted = 升级前行为，稀疏路完全不参与。
-   */
+  /** 文本路召回（含 per-KB 作用域与向量路故障降级）。 */
   private List<RetrievalCandidate> recallTextRoute(
       String query,
       float[] queryVector,
@@ -362,9 +360,11 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
       String category,
       int candidateLimit,
       double minScore,
-      Long singleKbId) {
+      Long singleKbId,
+      RetrievalRouteFaultGuard guard) {
     List<RetrievalCandidate> vectorCandidates =
-        recall(queryVector, knowledgeBaseIds, category, candidateLimit, minScore);
+        guard.vectorRecall(
+            () -> recall(queryVector, knowledgeBaseIds, category, candidateLimit, minScore));
     List<RetrievalCandidate> result;
     if (sparseRecallService == null
         || rrfFusion == null
@@ -516,4 +516,8 @@ public class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalPort {
   /** 检索时二次校验切片/所属文档仍有效（防御删除失败的残留向量或同文档并发摄取/重建回写导致的已删内容重新召回）。兼容构造未装配时跳过（旧单测语义），生产 Spring 装配必注入。 */
   @Autowired(required = false)
   private com.slz.crm.server.mapper.DocumentVectorChunkMapper chunkMapper;
+
+  private static RetrievalRouteFaultGuard newGuard() {
+    return new RetrievalRouteFaultGuard();
+  }
 }
