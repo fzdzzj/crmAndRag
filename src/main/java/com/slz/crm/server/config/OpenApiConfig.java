@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import org.springdoc.core.customizers.GlobalOpenApiCustomizer;
 import org.springdoc.core.customizers.OperationCustomizer;
+import org.springdoc.core.customizers.ServerBaseUrlCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.MethodParameter;
@@ -109,6 +110,17 @@ public class OpenApiConfig {
     return operation.getParameters() != null
         && operation.getParameters().stream()
             .anyMatch(parameter -> name.equals(parameter.getName()));
+  }
+
+  /**
+   * 禁止 springdoc 为缓存命中请求回填默认 {@code servers}（如 {@code http://localhost}）： {@link
+   * #openApiCustomizer()} 仅在首次构建缓存时执行 {@code openApi.setServers(null)}，之后 {@code
+   * OpenAPIService#isServersPresent} 仍为 {@code false}，后续命中缓存时会绕过自定义器直接调用 {@code
+   * updateServers(serverBaseUrl, openAPI)} 写入请求来源。返回 {@code null} 使首次与重复请求均不生成默认 {@code servers}。
+   */
+  @Bean
+  public ServerBaseUrlCustomizer suppressGeneratedServerUrlCustomizer() {
+    return (serverBaseUrl, request) -> null;
   }
 
   @Bean
