@@ -10,6 +10,11 @@ public interface PendingActionService {
 
   AiDraftResult mergeDraft(String pendingId, Long userId, String incrementJson);
 
+  default AiDraftResult mergeDraft(
+      String pendingId, Long userId, Long sessionId, String actionType, String incrementJson) {
+    return mergeDraft(pendingId, userId, incrementJson);
+  }
+
   AiConfirmResultVO confirm(String pendingId, Long userId);
 
   void cancel(String pendingId, Long userId);

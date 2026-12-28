@@ -365,6 +365,38 @@ class PendingActionServiceImplTest {
     verify(mapper, never()).update(isNull(), any());
   }
 
+  @Test
+  void mergeDraft_wrongSessionOrActionTypeOrExpired_rejectsAndMarksExpired() {
+    AiPendingActionEntity entity = drafting("{\"contractId\":5}");
+    stubFind(entity);
+
+    // 会话不匹配
+    assertThatThrownBy(
+            () ->
+                service.mergeDraft(
+                    entity.getPendingId(), 2L, 999L, "CREATE_ORDER", "{\"productName\":\"A\"}"))
+        .isInstanceOf(BaseException.class)
+        .hasMessageContaining("不属于当前会话");
+
+    // 动作类型不匹配
+    assertThatThrownBy(
+            () ->
+                service.mergeDraft(
+                    entity.getPendingId(), 2L, 1L, "CREATE_CONTRACT", "{\"productName\":\"A\"}"))
+        .isInstanceOf(BaseException.class)
+        .hasMessageContaining("操作类型不匹配");
+
+    // 有效期过期 → 拒绝并触发 markExpired
+    entity.setExpireTime(LocalDateTime.now().minusMinutes(1));
+    assertThatThrownBy(
+            () ->
+                service.mergeDraft(
+                    entity.getPendingId(), 2L, 1L, "CREATE_ORDER", "{\"productName\":\"A\"}"))
+        .isInstanceOf(BaseException.class)
+        .hasMessageContaining("确认已超时");
+    verify(mapper).update(isNull(), any());
+  }
+
   // ==================== 构造辅助 ====================
 
   /** getOwnedEntity 经 getOne 查询：不同 MP 版本可能走 selectOne/selectOne(w,false)/selectList，全部 stub */

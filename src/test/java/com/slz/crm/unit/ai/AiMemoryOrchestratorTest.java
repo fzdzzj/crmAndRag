@@ -68,7 +68,7 @@ class AiMemoryOrchestratorTest {
     memory.setVersion(2);
     when(memoryService.ensureMemory(9L, 42L)).thenReturn(memory);
     when(memoryService.findBySessionId(9L)).thenReturn(memory);
-    when(memoryService.restoreRecentProjection(9L, 13)).thenReturn(List.of());
+    when(memoryService.restoreRecentProjection(9L, 80)).thenReturn(List.of());
     when(bypassExecutor.tryExecute(any(Runnable.class)))
         .thenAnswer(
             invocation -> {
@@ -92,7 +92,7 @@ class AiMemoryOrchestratorTest {
   @Test
   void roundCompleted_rejectedBypassDoesNotUpdateMemory() {
     when(memoryService.ensureMemory(9L, 42L)).thenReturn(new AiConversationMemoryEntity());
-    when(memoryService.restoreRecentProjection(9L, 13)).thenReturn(List.of());
+    when(memoryService.restoreRecentProjection(9L, 80)).thenReturn(List.of());
     when(bypassExecutor.tryExecute(any(Runnable.class))).thenReturn(false);
 
     orchestrator.onRoundCompleted(9L, 42L, "帮我查合同", "已找到合同");

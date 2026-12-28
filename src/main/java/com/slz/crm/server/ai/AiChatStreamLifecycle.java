@@ -3,18 +3,21 @@ package com.slz.crm.server.ai;
 import com.slz.crm.platform.contract.DynamicConfigService;
 import com.slz.crm.platform.contract.ModelCallOptions;
 import com.slz.crm.platform.contract.ModelProvider;
+import com.slz.crm.platform.token.TokenBudgetService;
 import com.slz.crm.server.properties.AiProperties;
 import com.slz.crm.server.service.AiMessageService;
 import java.time.Duration;
-import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.ai.model.tool.DefaultToolCallingChatOptions;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -34,6 +37,7 @@ public class AiChatStreamLifecycle {
   private final AiChatStreamChunkProcessor chunkProcessor;
   private final AiChatStreamFinalizer finalizer;
   private final AiChatStreamErrorRecovery errorRecovery;
+  private final AiToolCallCoordinator toolCallCoordinator = new AiToolCallCoordinator();
 
   /** ModelProvider 实现归 base；缺失时保留 CRM 原有 ChatClient 兼容路径。 */
   @Autowired(required = false)
@@ -55,6 +59,10 @@ public class AiChatStreamLifecycle {
   /** 动态配置读取入口（用于解析 {@code rag.retrieval.citation.*} 引用对齐阈值）。 */
   @Autowired(required = false)
   private ObjectProvider<DynamicConfigService> dynamicConfigProvider;
+
+  /** Token 预算与原子结算服务（可选）。 */
+  @Autowired(required = false)
+  private ObjectProvider<TokenBudgetService> tokenBudgetServiceProvider;
 
   /** {@code aiMessageService} 保留在构造器参数中以维持注入与测试签名兼容。 */
   @SuppressWarnings("PMD.UnusedFormalParameter") // 构造器按位注入的签名契约，删参等于改动 Spring 装配面
@@ -86,6 +94,10 @@ public class AiChatStreamLifecycle {
                     ? null
                     : tokenUsageRecorderProvider.getIfAvailable(),
             () ->
+                tokenBudgetServiceProvider == null
+                    ? null
+                    : tokenBudgetServiceProvider.getIfAvailable(),
+            () ->
                 selfRagReflectorProvider == null ? null : selfRagReflectorProvider.getIfAvailable(),
             () ->
                 CitationThresholdsResolver.resolve(
@@ -98,7 +110,7 @@ public class AiChatStreamLifecycle {
   }
 
   /**
-   * 订阅模型流。
+   * 订阅模型流（有界多轮模型+工具循环入口）。
    *
    * @param activeStream 当前活跃流
    * @param context 请求上下文
@@ -107,32 +119,49 @@ public class AiChatStreamLifecycle {
     if (activeStream.isFinished()) {
       return;
     }
-    activeStream.setContext(context);
+    heartbeat.start(activeStream, () -> finalizer.sendHeartbeat(activeStream));
+    subscribeStep(activeStream, context, true);
+  }
+
+  private void subscribeStep(
+      AiStreamRegistry.ActiveStream activeStream, AiChatStreamContext context, boolean allowTools) {
+    if (!activeStream.isFinished()) {
+      activeStream.setContext(context);
+      TurnExecutionBudget budget = context.budget();
+      String effectiveModel = context.effectiveModel(modelName);
+      if (budget == null || budget.tryAcquireModelCall()) {
+        launchModelStep(activeStream, context, effectiveModel, budget, allowTools);
+      } else if (!budget.isCancelled()) {
+        errorRecovery.handleBudgetExhausted(activeStream, effectiveModel);
+      }
+    }
+  }
+
+  private void launchModelStep(
+      AiStreamRegistry.ActiveStream activeStream,
+      AiChatStreamContext context,
+      String effectiveModel,
+      TurnExecutionBudget budget,
+      boolean allowTools) {
     Long sessionId = context.sessionId();
-    String effectiveModel = context.effectiveModel(modelName);
-    ModelCallOptions callOptions = buildModelCallOptions(context, sessionId, effectiveModel);
+    ModelCallOptions callOptions =
+        buildModelCallOptions(activeStream, context, sessionId, effectiveModel, allowTools);
     AiThinkTagStripper.StreamingStripper thinkStripper = AiThinkTagStripper.streaming();
     AtomicBoolean thinkingFinished = new AtomicBoolean(false);
     org.springframework.ai.chat.metadata.Usage[] usageHolder =
         new org.springframework.ai.chat.metadata.Usage[1];
+    TurnExecutionUsageLedger.StepUsageTracker stepUsage =
+        budget == null ? null : budget.startModelStepUsage();
+    List<AssistantMessage.ToolCall> stepToolCalls = new ArrayList<>();
+    StringBuilder stepText = new StringBuilder();
 
     Flux<ChatResponse> responseFlux =
-        openResponseFlux(context, sessionId, effectiveModel, callOptions);
-    Integer firstSeconds = aiProperties.getFirstTokenTimeoutSeconds();
-    Integer idleSeconds = aiProperties.getIdleTimeoutSeconds();
-    Duration fallbackTimeout =
-        (firstSeconds != null && firstSeconds > 0 && idleSeconds != null && idleSeconds > 0)
-            ? null
-            : resolveLlmTimeout();
-    Duration firstTokenTimeout =
-        firstSeconds != null && firstSeconds > 0
-            ? Duration.ofSeconds(firstSeconds)
-            : fallbackTimeout;
-    Duration idleTimeout =
-        idleSeconds != null && idleSeconds > 0 ? Duration.ofSeconds(idleSeconds) : fallbackTimeout;
+        openResponseFlux(activeStream, context, sessionId, effectiveModel, callOptions, allowTools);
+    Duration[] stepTimeouts = resolveStepTimeouts(budget);
     reactor.core.Disposable subscription =
         responseFlux
-            .timeout(Mono.delay(firstTokenTimeout), ignored -> Mono.delay(idleTimeout))
+            .timeout(Mono.delay(stepTimeouts[0]), ignored -> Mono.delay(stepTimeouts[1]))
+            .timeout(Mono.delay(stepTimeouts[2]))
             .doOnNext(
                 response ->
                     chunkProcessor.handleChatChunk(
@@ -141,12 +170,21 @@ public class AiChatStreamLifecycle {
                         usageHolder,
                         context.thinking(),
                         thinkStripper,
-                        thinkingFinished))
+                        thinkingFinished,
+                        stepToolCalls,
+                        stepText))
             .doOnComplete(
                 () ->
-                    finalizer.finishStreamNormally(
-                        activeStream, context, effectiveModel, usageHolder, thinkingFinished))
-            .doOnCancel(() -> errorRecovery.handleStreamCancelled(activeStream, sessionId))
+                    completeModelStep(
+                        activeStream,
+                        context,
+                        effectiveModel,
+                        stepUsage,
+                        usageHolder,
+                        thinkingFinished,
+                        stepToolCalls,
+                        stepText.toString(),
+                        allowTools))
             // 错误必须在流内通过 onErrorResume 吸收并以 Flux.empty() 收束，避免逃逸到 Hooks.onErrorDropped；
             // doOnComplete 需置于 onErrorResume 上游，防止错误路径误触发正常完成收尾。
             .onErrorResume(
@@ -156,7 +194,86 @@ public class AiChatStreamLifecycle {
                 })
             .subscribe();
     activeStream.setSubscription(subscription);
-    heartbeat.start(activeStream, () -> finalizer.sendHeartbeat(activeStream));
+  }
+
+  private void completeModelStep(
+      AiStreamRegistry.ActiveStream activeStream,
+      AiChatStreamContext context,
+      String effectiveModel,
+      TurnExecutionUsageLedger.StepUsageTracker stepUsage,
+      org.springframework.ai.chat.metadata.Usage[] usageHolder,
+      AtomicBoolean thinkingFinished,
+      List<AssistantMessage.ToolCall> stepToolCalls,
+      String stepText,
+      boolean allowTools) {
+    TurnExecutionBudget budget = context.budget();
+    if (budget != null) {
+      budget.commitStepUsage(stepUsage, usageHolder[0]);
+    }
+    if (!stepToolCalls.isEmpty() && allowTools) {
+      handleToolRound(
+          activeStream, context, effectiveModel, stepToolCalls, stepText, thinkingFinished);
+    } else {
+      org.springframework.ai.chat.metadata.Usage accumulated =
+          budget == null ? null : budget.accumulatedUsageSnapshot();
+      org.springframework.ai.chat.metadata.Usage[] finalUsage =
+          accumulated != null
+              ? new org.springframework.ai.chat.metadata.Usage[] {accumulated}
+              : usageHolder;
+      finalizer.finishStreamNormally(
+          activeStream, context, effectiveModel, finalUsage, thinkingFinished);
+    }
+  }
+
+  private void handleToolRound(
+      AiStreamRegistry.ActiveStream activeStream,
+      AiChatStreamContext context,
+      String effectiveModel,
+      List<AssistantMessage.ToolCall> stepToolCalls,
+      String stepText,
+      AtomicBoolean thinkingFinished) {
+    if (finalizer.shouldAbort(activeStream)) {
+      finalizer.finishSuperseded(activeStream);
+    } else {
+      TurnExecutionBudget budget = context.budget();
+      context
+          .messages()
+          .add(
+              new AssistantMessage(
+                  stepText == null ? "" : stepText, Map.of(), List.copyOf(stepToolCalls)));
+      Map<String, Object> toolContextMap =
+          AiChatBudgetFallbackSupport.buildToolContext(activeStream, context, context.sessionId());
+      AiToolCallCoordinator.BatchExecutionResult batch =
+          toolCallCoordinator.executeBatch(
+              stepToolCalls,
+              context.toolCallbacks(),
+              toolContextMap,
+              budget,
+              context.currentUser());
+      context.messages().add(new ToolResponseMessage(batch.responses()));
+      if (finalizer.shouldAbort(activeStream)) {
+        finalizer.finishSuperseded(activeStream);
+      } else if (batch.deadlineExpired() || (budget != null && budget.isDeadlineExpired())) {
+        errorRecovery.handleBudgetExhausted(activeStream, effectiveModel);
+      } else if (batch.stopToolDispatch()) {
+        context.messages().add(new SystemMessage("本轮工具调用已停止，请不要再请求任何工具，直接基于已获得的检索材料和工具结果回答用户问题。"));
+        subscribeStep(activeStream, context, false);
+      } else {
+        subscribeStep(activeStream, context, true);
+      }
+      if (thinkingFinished.get() && log.isTraceEnabled()) {
+        log.trace("tool round completed with thinking finished");
+      }
+    }
+  }
+
+  private Duration[] resolveStepTimeouts(TurnExecutionBudget budget) {
+    return AiChatBudgetFallbackSupport.resolveStepTimeouts(
+        budget, aiProperties, resolveLlmTimeout());
+  }
+
+  long resolveTotalTimeoutSeconds() {
+    return AiChatBudgetFallbackSupport.resolveTotalTimeoutSeconds(aiProperties);
   }
 
   /**
@@ -205,12 +322,14 @@ public class AiChatStreamLifecycle {
     return seconds != null && seconds > 0 ? Duration.ofSeconds(seconds) : resolveLlmTimeout();
   }
 
-  /** 打开模型响应流：工具环由 ModelProvider 承载，Provider 缺失时回退 ChatClient 兼容路径。 */
+  /** 打开模型响应流：工具环由本类显式有界循环承载，Provider 缺失时回退 ChatClient 兼容路径。 */
   private Flux<ChatResponse> openResponseFlux(
+      AiStreamRegistry.ActiveStream activeStream,
       AiChatStreamContext context,
       Long sessionId,
       String effectiveModel,
-      ModelCallOptions callOptions) {
+      ModelCallOptions callOptions,
+      boolean allowTools) {
     ModelProvider modelProvider =
         modelProviderProvider == null ? null : modelProviderProvider.getIfAvailable();
     Flux<ChatResponse> responseFlux;
@@ -219,15 +338,20 @@ public class AiChatStreamLifecycle {
     } else {
       ChatClient.ChatClientRequestSpec requestSpec =
           chatClientBuilder.build().prompt().messages(context.messages());
-      if (context.thinking() || context.modelOverride() != null) {
-        // 兼容路径使用 Spring AI 通用 options；Provider 差异不再由业务层承载。
-        requestSpec = requestSpec.options(buildFallbackOptions(context, sessionId, effectiveModel));
+      boolean hasTools = !context.toolCallbacks().isEmpty();
+      if (context.thinking() || context.modelOverride() != null || hasTools) {
+        // 兼容路径使用 Spring AI 通用 options；有工具时必须关闭内部工具环，交由外层预算与协调器派发。
+        requestSpec =
+            requestSpec.options(
+                AiChatBudgetFallbackSupport.buildFallbackOptions(
+                    activeStream, context, sessionId, effectiveModel, allowTools));
       }
-      if (!context.toolCallbacks().isEmpty()) {
+      if (allowTools && hasTools) {
         requestSpec =
             requestSpec
                 .toolCallbacks(context.toolCallbacks())
-                .toolContext(buildToolContext(context, sessionId));
+                .toolContext(
+                    AiChatBudgetFallbackSupport.buildToolContext(activeStream, context, sessionId));
       }
       responseFlux = requestSpec.stream().chatResponse();
     }
@@ -264,34 +388,24 @@ public class AiChatStreamLifecycle {
     finalizer.sendHeartbeat(activeStream);
   }
 
-  /** 装配中立模型调用参数；思考开关是真实请求参数而非 prompt 约束。 */
+  /** 装配中立模型调用参数；有工具时透传 internalToolExecutionEnabled=false 交由上层有界循环控制。 */
   private ModelCallOptions buildModelCallOptions(
-      AiChatStreamContext context, Long sessionId, String effectiveModel) {
+      AiStreamRegistry.ActiveStream activeStream,
+      AiChatStreamContext context,
+      Long sessionId,
+      String effectiveModel,
+      boolean allowTools) {
+    List<org.springframework.ai.tool.ToolCallback> callbacks =
+        allowTools ? List.copyOf(context.toolCallbacks()) : List.of();
+    Map<String, Object> extra =
+        callbacks.isEmpty() ? Map.of() : Map.of("internalToolExecutionEnabled", Boolean.FALSE);
     return new ModelCallOptions(
         effectiveModel,
         context.thinking(),
         null,
         null,
-        List.copyOf(context.toolCallbacks()),
-        buildToolContext(context, sessionId),
-        Map.of());
-  }
-
-  private Map<String, Object> buildToolContext(AiChatStreamContext context, Long sessionId) {
-    Map<String, Object> toolContext = new HashMap<>();
-    toolContext.put("sessionId", sessionId);
-    toolContext.put("repairCounter", context.repairCounter());
-    toolContext.put("references", context.referenceCollector());
-    toolContext.put("user", context.currentUser());
-    return toolContext;
-  }
-
-  private DefaultToolCallingChatOptions buildFallbackOptions(
-      AiChatStreamContext context, Long sessionId, String effectiveModel) {
-    DefaultToolCallingChatOptions options = new DefaultToolCallingChatOptions();
-    options.setModel(effectiveModel);
-    options.setToolCallbacks(context.toolCallbacks());
-    options.setToolContext(buildToolContext(context, sessionId));
-    return options;
+        callbacks,
+        AiChatBudgetFallbackSupport.buildToolContext(activeStream, context, sessionId),
+        extra);
   }
 }

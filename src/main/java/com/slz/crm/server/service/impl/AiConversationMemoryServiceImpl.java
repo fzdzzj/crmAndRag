@@ -41,23 +41,35 @@ public class AiConversationMemoryServiceImpl
     AiConversationMemoryEntity existing = findBySessionId(sessionId);
     AiConversationMemoryEntity result = existing;
     if (existing == null) {
-      AiConversationMemoryEntity memory = new AiConversationMemoryEntity();
-      memory.setSessionId(sessionId);
-      memory.setUserId(userId);
-      memory.setSummary("");
-      memory.setFacts("[]");
-      memory.setIntent("");
-      memory.setVersion(0);
-      memory.setCreatedTime(LocalDateTime.now());
-      memory.setUpdatedTime(memory.getCreatedTime());
-      try {
-        save(memory);
-        result = memory;
-      } catch (DuplicateKeyException exception) {
-        // 两个请求同时首建时，唯一键是保护线；回读获胜方，避免覆盖或报错中断主答。
-        log.info("AI 会话记忆并发首建冲突，回读已有行: sessionId={}", sessionId);
-        result = findBySessionId(sessionId);
+      result = insertNewMemory(sessionId, userId);
+    } else if (existing.getId() != null && existing.getVersion() != null) {
+      existing.setUpdatedTime(LocalDateTime.now());
+      if (!updateMemory(existing)) {
+        AiConversationMemoryEntity reread = findBySessionId(sessionId);
+        result = reread == null ? insertNewMemory(sessionId, userId) : reread;
       }
+    }
+    return result;
+  }
+
+  private AiConversationMemoryEntity insertNewMemory(Long sessionId, Long userId) {
+    AiConversationMemoryEntity memory = new AiConversationMemoryEntity();
+    memory.setSessionId(sessionId);
+    memory.setUserId(userId);
+    memory.setSummary("");
+    memory.setFacts("[]");
+    memory.setIntent("");
+    memory.setVersion(0);
+    memory.setCreatedTime(LocalDateTime.now());
+    memory.setUpdatedTime(memory.getCreatedTime());
+    AiConversationMemoryEntity result;
+    try {
+      save(memory);
+      result = memory;
+    } catch (DuplicateKeyException exception) {
+      // 两个请求同时首建时，唯一键是保护线；回读获胜方，避免覆盖或报错中断主答。
+      log.info("AI 会话记忆并发首建冲突，回读已有行: sessionId={}", sessionId);
+      result = findBySessionId(sessionId);
     }
     return result;
   }

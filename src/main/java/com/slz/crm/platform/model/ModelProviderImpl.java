@@ -6,12 +6,8 @@ import com.slz.crm.platform.contract.ModelProvider;
 import jakarta.annotation.PreDestroy;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -260,6 +256,10 @@ public class ModelProviderImpl implements ModelProvider {
       if (options.hasTools()) {
         opts.setToolCallbacks(options.toolCallbacks());
         if (options.toolContext() != null) opts.setToolContext(options.toolContext());
+        if (options.extra() != null
+            && Boolean.FALSE.equals(options.extra().get("internalToolExecutionEnabled"))) {
+          opts.setInternalToolExecutionEnabled(Boolean.FALSE);
+        }
       }
       if (options.thinking()) {
         Map<String, String> headers =
@@ -358,33 +358,7 @@ public class ModelProviderImpl implements ModelProvider {
    * NCSS 预算（pmd-rules.xml 150）。
    */
   private <T> T callWithTimeout(Supplier<T> call, String scene) {
-    long timeoutSeconds = properties.getTimeoutSeconds();
-    T result;
-    if (timeoutSeconds <= 0) {
-      result = call.get();
-    } else {
-      long boundSeconds = timeoutSeconds + CALLER_GRACE_SECONDS;
-      Future<T> future = modelCallExecutor.submit(call::get);
-      try {
-        result = future.get(boundSeconds, TimeUnit.SECONDS);
-      } catch (TimeoutException exception) {
-        // FutureTask 语义：cancel(true) 真中断执行线程；CompletableFuture.cancel 的中断参数是无效的，故不用它。
-        future.cancel(true);
-        LOG.warn("{} 模型调用等待 {}s 未返回，已中断底层调用", scene, boundSeconds);
-        throw new IllegalStateException(
-            scene + " 模型调用等待 " + boundSeconds + "s 超时（配置 " + timeoutSeconds + "s + 宽限），已中断底层调用",
-            exception);
-      } catch (ExecutionException exception) {
-        Throwable cause = exception.getCause();
-        if (cause instanceof RuntimeException runtime) {
-          throw runtime;
-        }
-        throw new IllegalStateException(scene + " 模型调用失败", cause);
-      } catch (InterruptedException exception) {
-        Thread.currentThread().interrupt();
-        throw new IllegalStateException(scene + " 模型调用等待被中断", exception);
-      }
-    }
-    return result;
+    return ModelCallTimeoutSupport.callWithTimeout(
+        modelCallExecutor, properties.getTimeoutSeconds(), CALLER_GRACE_SECONDS, call, scene);
   }
 }

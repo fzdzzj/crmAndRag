@@ -50,4 +50,18 @@ final class PendingActionGuards {
     }
     return entity;
   }
+
+  /** 补参上下文校验：归属会话、动作类型及 DRAFTING 状态。 */
+  static void validateMergeContext(
+      AiPendingActionEntity entity, Long sessionId, String actionType, String requiredStatus) {
+    if (sessionId != null && !Objects.equals(entity.getSessionId(), sessionId)) {
+      throw new BaseException(ErrorCode.PARAM_REQUIRED, "操作不存在或不属于当前会话");
+    }
+    if (actionType != null && !Objects.equals(entity.getActionType(), actionType)) {
+      throw new BaseException(ErrorCode.PARAM_REQUIRED, "操作类型不匹配");
+    }
+    if (!requiredStatus.equals(entity.getStatus())) {
+      throw new BaseException(ErrorCode.PARAM_REQUIRED, "当前状态不可合并参数");
+    }
+  }
 }
