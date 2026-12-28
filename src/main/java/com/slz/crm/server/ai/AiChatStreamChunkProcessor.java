@@ -47,27 +47,28 @@ class AiChatStreamChunkProcessor {
       AtomicBoolean thinkingFinished,
       List<org.springframework.ai.chat.messages.AssistantMessage.ToolCall> toolCallsCollector,
       StringBuilder stepTextCollector) {
-    boolean interrupted = false;
     if (finalizer.shouldAbort(activeStream)) {
-      interrupted = true;
       finalizer.finishSuperseded(activeStream);
-    } else if (chatResponse != null
-        && chatResponse.getResult() != null
-        && chatResponse.getResult().getOutput() != null) {
-      org.springframework.ai.chat.messages.AssistantMessage output =
-          chatResponse.getResult().getOutput();
-      collectToolCalls(output, toolCallsCollector);
-      if (stepTextCollector != null && output.getText() != null) {
-        stepTextCollector.append(output.getText());
+    } else if (chatResponse != null) {
+      if (chatResponse.getMetadata() != null
+          && hasAnyUsage(chatResponse.getMetadata().getUsage())) {
+        org.springframework.ai.chat.metadata.Usage stepUsage =
+            chatResponse.getMetadata().getUsage();
+        usageHolder[0] = stepUsage;
+        AiChatStreamContext context = activeStream.getContext();
+        if (context != null && context.budget() != null) {
+          context.budget().updateActiveStepUsage(stepUsage);
+        }
       }
-      interrupted =
-          processChunkOutput(activeStream, output, thinking, thinkStripper, thinkingFinished);
-    }
-    if (!interrupted
-        && chatResponse != null
-        && chatResponse.getMetadata() != null
-        && hasAnyUsage(chatResponse.getMetadata().getUsage())) {
-      usageHolder[0] = chatResponse.getMetadata().getUsage();
+      if (chatResponse.getResult() != null && chatResponse.getResult().getOutput() != null) {
+        org.springframework.ai.chat.messages.AssistantMessage output =
+            chatResponse.getResult().getOutput();
+        collectToolCalls(output, toolCallsCollector);
+        if (stepTextCollector != null && output.getText() != null) {
+          stepTextCollector.append(output.getText());
+        }
+        processChunkOutput(activeStream, output, thinking, thinkStripper, thinkingFinished);
+      }
     }
   }
 

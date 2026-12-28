@@ -118,7 +118,7 @@ class AiChatStreamFinalizer {
   /** 起始事件写失败已由守卫认领终态：保留 generation 供 Last-Event-ID 终态重放，并删除空占位消息与释放预留额度。 */
   void finishInitialWriteFailure(AiStreamRegistry.ActiveStream activeStream) {
     if (activeStream.isFinished()) {
-      AiChatBudgetFallbackSupport.releaseTokenBudget(
+      AiChatTokenSettlementSupport.releaseTokenBudget(
           tokenBudgetServiceSupplier.get(), activeStream);
       aiStreamRegistry.retainForTerminalReplay(activeStream);
       assistantMessageStore.deleteIfEmpty(activeStream.getAssistantMessageId());
@@ -162,7 +162,7 @@ class AiChatStreamFinalizer {
         metrics.recordCancelled(
             activeStream, streamModel(activeStream), streamFallback(activeStream));
         String partial = activeStream.getPartialAnswer().toString();
-        Usage usage = AiChatBudgetFallbackSupport.accumulatedUsage(activeStream);
+        Usage usage = AiChatTokenSettlementSupport.accumulatedUsage(activeStream);
         persistAssistantMessage(activeStream, partial, "{\"interrupted\":true}", usage, true);
         recordTokenUsage(activeStream, streamModel(activeStream), usage, false);
         disposeSubscription(activeStream);
@@ -224,7 +224,7 @@ class AiChatStreamFinalizer {
         activeStream,
         content,
         "{\"interrupted\":true}",
-        AiChatBudgetFallbackSupport.accumulatedUsage(activeStream),
+        AiChatTokenSettlementSupport.accumulatedUsage(activeStream),
         true);
   }
 
@@ -234,7 +234,7 @@ class AiChatStreamFinalizer {
         activeStream,
         content,
         "{\"fallback\":true}",
-        AiChatBudgetFallbackSupport.accumulatedUsage(activeStream),
+        AiChatTokenSettlementSupport.accumulatedUsage(activeStream),
         false);
   }
 
@@ -272,7 +272,7 @@ class AiChatStreamFinalizer {
 
   void recordTokenUsage(
       AiStreamRegistry.ActiveStream activeStream, String model, Usage usage, boolean success) {
-    AiChatBudgetFallbackSupport.settleOrRecordUsage(
+    AiChatTokenSettlementSupport.settleOrRecordUsage(
         activeStream,
         model,
         usage,
@@ -320,11 +320,13 @@ class AiChatStreamFinalizer {
         if (context.thinking()
             && thinkingFinished.compareAndSet(false, true)
             && !sendBufferedEvent(activeStream, "thinking", eventWriter.toThinkingJson("", true))) {
+          sendFailureGuard.handleClaimedTerminalSendFailure(
+              activeStream, effectiveModel, context.fallback(), usageHolder);
           return;
         }
         List<AiReferenceCollector.Reference> references =
             context.referenceCollector().getReferences();
-        Usage usage = usageHolder[0];
+        Usage usage = AiChatTokenSettlementSupport.resolveTerminalUsage(activeStream, usageHolder);
         String content = activeStream.getPartialAnswer().toString();
         List<SourceReference> sources = activeStream.getSources();
         // fix-citation-alignment 任务 2.1：落库/citations 前对齐编号（不回放已流出 SSE token）
@@ -338,6 +340,8 @@ class AiChatStreamFinalizer {
         if (!references.isEmpty()
             && !sendBufferedEvent(
                 activeStream, "references", eventWriter.toReferencesJson(references, citations))) {
+          sendFailureGuard.handleClaimedTerminalSendFailure(
+              activeStream, effectiveModel, context.fallback(), usageHolder);
           return;
         }
         persistAssistantMessage(

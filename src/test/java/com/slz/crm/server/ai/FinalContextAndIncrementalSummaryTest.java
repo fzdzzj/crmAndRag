@@ -276,6 +276,270 @@ class FinalContextAndIncrementalSummaryTest {
     verify(recorder, never()).record(null);
   }
 
+  @Test
+  @DisplayName("R3清理：同次清理只回收过期会话游标，保住活跃会话游标、在途摘要与并发续期/重建游标，且旧任务不覆盖新记录")
+  @SuppressWarnings("unchecked")
+  void
+      cleanupExpiredMemories_preservesActiveInFlightRenewedAndRebuiltCursors_andBlocksStaleOverwrite()
+          throws Exception {
+    AiConversationMemoryService memoryService = mock(AiConversationMemoryService.class);
+    ModelProvider modelProvider = mock(ModelProvider.class);
+    TokenUsageRecorder recorder = mock(TokenUsageRecorder.class);
+
+    // 异步可控 BypassTaskExecutor，便于制造在途摘要与并发重建窗口
+    java.util.concurrent.ExecutorService asyncPool =
+        java.util.concurrent.Executors.newFixedThreadPool(2);
+    BypassTaskExecutor asyncBypass =
+        task -> {
+          asyncPool.submit(task);
+          return true;
+        };
+
+    ObjectProvider<BypassTaskExecutor> bypassProvider = mock(ObjectProvider.class);
+    ObjectProvider<ModelProvider> modelProviderProvider = mock(ObjectProvider.class);
+    ObjectProvider<TokenUsageRecorder> recorderProvider = mock(ObjectProvider.class);
+    when(bypassProvider.getIfAvailable()).thenReturn(asyncBypass);
+    when(modelProviderProvider.getIfAvailable()).thenReturn(modelProvider);
+    when(recorderProvider.getIfAvailable()).thenReturn(recorder);
+
+    AiProperties props = new AiProperties();
+    props.setMaxHistoryRounds(1); // 原文窗口 = 2 条，方便出窗
+
+    AiMemoryOrchestrator orchestrator = new AiMemoryOrchestrator();
+    ReflectionTestUtils.setField(orchestrator, "memoryService", memoryService);
+    ReflectionTestUtils.setField(orchestrator, "aiProperties", props);
+    ReflectionTestUtils.setField(orchestrator, "bypassExecutorProvider", bypassProvider);
+    ReflectionTestUtils.setField(orchestrator, "modelProviderProvider", modelProviderProvider);
+    ReflectionTestUtils.setField(orchestrator, "tokenUsageRecorderProvider", recorderProvider);
+
+    // 会话 1：活跃（始终存活），已有游标=2，且有第2轮在途摘要（target=4）
+    AiConversationMemoryEntity activeMem = new AiConversationMemoryEntity();
+    activeMem.setId(10L);
+    activeMem.setSessionId(1L);
+    activeMem.setSummary("活跃已有摘要");
+    activeMem.setVersion(1);
+
+    // 会话 2：过期，清理后被删除
+    AiConversationMemoryEntity expiredMem = new AiConversationMemoryEntity();
+    expiredMem.setId(20L);
+    expiredMem.setSessionId(2L);
+    expiredMem.setSummary("过期摘要");
+    expiredMem.setVersion(1);
+
+    // 会话 3：清理期间刚续期，未被真实删除
+    AiConversationMemoryEntity renewedMem = new AiConversationMemoryEntity();
+    renewedMem.setId(30L);
+    renewedMem.setSessionId(3L);
+    renewedMem.setSummary("刚续期摘要");
+    renewedMem.setVersion(1);
+
+    // 会话 4：旧记录 id=40 过期被删，同时新请求重建了 id=41 并运行旧任务（来自 id=40）与新任务（来自 id=41）
+    AiConversationMemoryEntity oldMem4 = new AiConversationMemoryEntity();
+    oldMem4.setId(40L);
+    oldMem4.setSessionId(4L);
+    oldMem4.setSummary("会话4旧摘要");
+    oldMem4.setVersion(1);
+
+    AiConversationMemoryEntity rebuiltMem4 = new AiConversationMemoryEntity();
+    rebuiltMem4.setId(41L);
+    rebuiltMem4.setSessionId(4L);
+    rebuiltMem4.setSummary("会话4新摘要");
+    rebuiltMem4.setVersion(1);
+
+    java.util.concurrent.atomic.AtomicReference<AiConversationMemoryEntity> mem2Ref =
+        new java.util.concurrent.atomic.AtomicReference<>(expiredMem);
+    java.util.concurrent.atomic.AtomicReference<AiConversationMemoryEntity> mem4Ref =
+        new java.util.concurrent.atomic.AtomicReference<>(oldMem4);
+
+    when(memoryService.findBySessionId(1L)).thenReturn(activeMem);
+    when(memoryService.findBySessionId(2L)).thenAnswer(inv -> mem2Ref.get());
+    when(memoryService.findBySessionId(3L)).thenReturn(renewedMem);
+    when(memoryService.findBySessionId(4L)).thenAnswer(inv -> mem4Ref.get());
+    when(memoryService.updateMemory(any())).thenReturn(true);
+
+    List<AiMessageEntity> s1Msgs4 =
+        List.of(
+            msg(1L, "user", "s1-q1"),
+            msg(2L, "assistant", "s1-a1"),
+            msg(3L, "user", "s1-q2"),
+            msg(4L, "assistant", "s1-a2"));
+    List<AiMessageEntity> s1Msgs6 =
+        List.of(
+            msg(1L, "user", "s1-q1"),
+            msg(2L, "assistant", "s1-a1"),
+            msg(3L, "user", "s1-q2"),
+            msg(4L, "assistant", "s1-a2"),
+            msg(5L, "user", "s1-q3"),
+            msg(6L, "assistant", "s1-a3"));
+    List<AiMessageEntity> s2Msgs =
+        List.of(
+            msg(10L, "user", "s2-q1"),
+            msg(11L, "assistant", "s2-a1"),
+            msg(12L, "user", "s2-q2"),
+            msg(13L, "assistant", "s2-a2"));
+    List<AiMessageEntity> s3Msgs =
+        List.of(
+            msg(20L, "user", "s3-q1"),
+            msg(21L, "assistant", "s3-a1"),
+            msg(22L, "user", "s3-q2"),
+            msg(23L, "assistant", "s3-a2"));
+    List<AiMessageEntity> s4Msgs =
+        List.of(
+            msg(30L, "user", "s4-q1"),
+            msg(31L, "assistant", "s4-a1"),
+            msg(32L, "user", "s4-q2"),
+            msg(33L, "assistant", "s4-a2"));
+
+    java.util.concurrent.atomic.AtomicReference<List<AiMessageEntity>> s1Proj =
+        new java.util.concurrent.atomic.AtomicReference<>(s1Msgs4);
+    when(memoryService.restoreRecentProjection(1L, 62)).thenAnswer(inv -> s1Proj.get());
+    when(memoryService.restoreRecentProjection(2L, 62)).thenReturn(s2Msgs);
+    when(memoryService.restoreRecentProjection(3L, 62)).thenReturn(s3Msgs);
+    when(memoryService.restoreRecentProjection(4L, 62)).thenReturn(s4Msgs);
+
+    java.util.concurrent.CountDownLatch s1InFlightStarted =
+        new java.util.concurrent.CountDownLatch(1);
+    java.util.concurrent.CountDownLatch s1InFlightRelease =
+        new java.util.concurrent.CountDownLatch(1);
+    java.util.concurrent.CountDownLatch s4OldStarted = new java.util.concurrent.CountDownLatch(1);
+    java.util.concurrent.CountDownLatch s4OldRelease = new java.util.concurrent.CountDownLatch(1);
+    AtomicInteger s1ModelCalls = new AtomicInteger(0);
+    AtomicInteger s3ModelCalls = new AtomicInteger(0);
+
+    when(modelProvider.chat(any(Prompt.class)))
+        .thenAnswer(
+            inv -> {
+              String content = inv.<Prompt>getArgument(0).getContents();
+              if (content.contains("s1-q2")) {
+                s1ModelCalls.incrementAndGet();
+                s1InFlightStarted.countDown();
+                s1InFlightRelease.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return ModelCallResult.ofText("活跃第2轮增量摘要", "qwen-plus", 5L, 5L, 10L);
+              }
+              if (content.contains("s1-q1")) {
+                s1ModelCalls.incrementAndGet();
+                return ModelCallResult.ofText("活跃第1轮摘要", "qwen-plus", 5L, 5L, 10L);
+              }
+              if (content.contains("s2-q1")) {
+                return ModelCallResult.ofText("过期摘要更新", "qwen-plus", 5L, 5L, 10L);
+              }
+              if (content.contains("s3-q1")) {
+                s3ModelCalls.incrementAndGet();
+                return ModelCallResult.ofText("续期摘要更新", "qwen-plus", 5L, 5L, 10L);
+              }
+              if (content.contains("s4-q1")) {
+                s4OldStarted.countDown();
+                s4OldRelease.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return ModelCallResult.ofText("过期旧任务摘要_不得覆盖", "qwen-plus", 5L, 5L, 10L);
+              }
+              return ModelCallResult.ofText("其他摘要", "qwen-plus", 5L, 5L, 10L);
+            });
+
+    try {
+      // 先完成会话 1 第1轮（游标->2）、会话 2（游标->11）、会话 3（游标->21）
+      ReflectionTestUtils.invokeMethod(orchestrator, "triggerSummary", 1L, 42L);
+      ReflectionTestUtils.invokeMethod(orchestrator, "triggerSummary", 2L, 42L);
+      ReflectionTestUtils.invokeMethod(orchestrator, "triggerSummary", 3L, 42L);
+      waitUntil(() -> orchestrator.getSummaryCoveredMessageId(1L) == 2L);
+      waitUntil(() -> orchestrator.getSummaryCoveredMessageId(2L) == 11L);
+      waitUntil(() -> orchestrator.getSummaryCoveredMessageId(3L) == 21L);
+
+      // 触发会话 1 的在途第2轮摘要，以及会话 4 旧记录 id=40 的异步摘要
+      s1Proj.set(s1Msgs6);
+      ReflectionTestUtils.invokeMethod(orchestrator, "triggerSummary", 1L, 42L);
+      ReflectionTestUtils.invokeMethod(orchestrator, "triggerSummary", 4L, 42L);
+      assertThat(s1InFlightStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+      assertThat(s4OldStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+      // 模拟清理：仅删除过期会话 2（mem2Ref->null）与旧记录 40（mem4Ref->rebuiltMem4）；会话 1 与刚续期的会话 3 仍存活
+      when(memoryService.deleteExpiredBefore(any()))
+          .thenAnswer(
+              inv -> {
+                mem2Ref.set(null);
+                mem4Ref.set(rebuiltMem4);
+                return true;
+              });
+
+      orchestrator.cleanupExpiredMemories();
+
+      // 释放会话 1 在途摘要与会话 4 旧任务
+      s1InFlightRelease.countDown();
+      s4OldRelease.countDown();
+      waitUntil(() -> orchestrator.getSummaryCoveredMessageId(1L) == 4L);
+
+      // 1. 过期会话 2 游标被回收；活跃会话 1 游标保住且在途摘要顺利合入（游标推进到 4）；刚续期会话 3 游标未丢失
+      assertThat(orchestrator.getSummaryCoveredMessageId(2L)).isZero();
+      assertThat(orchestrator.getSummaryCoveredMessageId(1L)).isEqualTo(4L);
+      assertThat(activeMem.getSummary()).isEqualTo("活跃第2轮增量摘要");
+      assertThat(orchestrator.getSummaryCoveredMessageId(3L)).isEqualTo(21L);
+
+      // 2. 会话 4 旧任务（基于 id=40）完成时绝不得覆盖已重建的 id=41 新记录
+      Thread.sleep(100L);
+      assertThat(rebuiltMem4.getSummary()).isEqualTo("会话4新摘要");
+      assertThat(orchestrator.getSummaryCoveredMessageId(4L)).isZero();
+
+      // 3. 再次触发活跃会话 1 与续期会话 3，已覆盖消息不得被重复摘要
+      int s1CallsBefore = s1ModelCalls.get();
+      int s3CallsBefore = s3ModelCalls.get();
+      ReflectionTestUtils.invokeMethod(orchestrator, "triggerSummary", 1L, 42L);
+      ReflectionTestUtils.invokeMethod(orchestrator, "triggerSummary", 3L, 42L);
+      Thread.sleep(100L);
+      assertThat(s1ModelCalls.get()).isEqualTo(s1CallsBefore);
+      assertThat(s3ModelCalls.get()).isEqualTo(s3CallsBefore);
+
+      // 4. 清理删除旧记录后并发重建并提交新游标（id=41 在清理核对游标前已完成摘要），新游标不得被旧清理误删
+      java.util.concurrent.CountDownLatch cleanupEnteredDelete =
+          new java.util.concurrent.CountDownLatch(1);
+      java.util.concurrent.CountDownLatch cleanupAllowReconcile =
+          new java.util.concurrent.CountDownLatch(1);
+      AiConversationMemoryEntity rebuiltMem5 = new AiConversationMemoryEntity();
+      rebuiltMem5.setId(51L);
+      rebuiltMem5.setSessionId(5L);
+      rebuiltMem5.setSummary("新建记录51");
+      rebuiltMem5.setVersion(1);
+      java.util.concurrent.atomic.AtomicReference<AiConversationMemoryEntity> mem5Ref =
+          new java.util.concurrent.atomic.AtomicReference<>(rebuiltMem5);
+      when(memoryService.findBySessionId(5L)).thenAnswer(inv -> mem5Ref.get());
+      List<AiMessageEntity> s5Msgs =
+          List.of(
+              msg(40L, "user", "s5-q1"),
+              msg(41L, "assistant", "s5-a1"),
+              msg(42L, "user", "s5-q2"),
+              msg(43L, "assistant", "s5-a2"));
+      when(memoryService.restoreRecentProjection(5L, 62)).thenReturn(s5Msgs);
+
+      when(memoryService.deleteExpiredBefore(any()))
+          .thenAnswer(
+              inv -> {
+                cleanupEnteredDelete.countDown();
+                cleanupAllowReconcile.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                return true;
+              });
+      java.util.concurrent.Future<?> cleanupFuture =
+          asyncPool.submit(orchestrator::cleanupExpiredMemories);
+      assertThat(cleanupEnteredDelete.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+      // 模拟清理删除后、核对前，会话 5 已重建 id=51 并提交新游标 41L
+      ReflectionTestUtils.invokeMethod(orchestrator, "triggerSummary", 5L, 42L);
+      waitUntil(() -> orchestrator.getSummaryCoveredMessageId(5L) == 41L);
+      cleanupAllowReconcile.countDown();
+      cleanupFuture.get(5, java.util.concurrent.TimeUnit.SECONDS);
+      assertThat(orchestrator.getSummaryCoveredMessageId(5L)).isEqualTo(41L);
+    } finally {
+      s1InFlightRelease.countDown();
+      s4OldRelease.countDown();
+      asyncPool.shutdownNow();
+    }
+  }
+
+  private static void waitUntil(java.util.function.BooleanSupplier condition)
+      throws InterruptedException {
+    long deadline = System.currentTimeMillis() + 5000L;
+    while (!condition.getAsBoolean() && System.currentTimeMillis() < deadline) {
+      Thread.sleep(10L);
+    }
+    assertThat(condition.getAsBoolean()).isTrue();
+  }
+
   private static AiMessageEntity msg(Long id, String role, String content) {
     AiMessageEntity entity = new AiMessageEntity();
     entity.setId(id);

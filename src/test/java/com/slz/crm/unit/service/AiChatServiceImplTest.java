@@ -651,6 +651,7 @@ class AiChatServiceImplTest {
     when(chatClientBuilder.build()).thenReturn(chatClient);
     when(chatClient.prompt()).thenReturn(promptSpec);
     when(promptSpec.messages(anyList())).thenReturn(promptSpec);
+    when(promptSpec.options(any())).thenReturn(promptSpec);
     when(promptSpec.toolCallbacks(anyList())).thenReturn(promptSpec);
     org.mockito.ArgumentCaptor<Map<String, Object>> toolContextCaptor =
         org.mockito.ArgumentCaptor.forClass(Map.class);

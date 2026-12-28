@@ -229,13 +229,17 @@ final class AiToolCallCoordinator {
           TurnExecutionDeadlineHolder.DeadlineScope currentThreadScope =
               TurnExecutionDeadlineHolder.current();
           budget.registerScope(currentThreadScope);
-          if (outerScope.isCancelled() && currentThreadScope != null) {
-            currentThreadScope.cancel();
+          Runnable outerLink = currentThreadScope == null ? null : currentThreadScope::cancel;
+          if (outerLink != null) {
+            outerScope.registerCancelHook(outerLink);
           }
           try {
             String arguments = call.arguments() == null ? "{}" : call.arguments();
             return callback.call(arguments, new ToolContext(toolContextMap));
           } finally {
+            if (outerLink != null) {
+              outerScope.unregisterCancelHook(outerLink);
+            }
             budget.unregisterScope(currentThreadScope);
             TurnExecutionDeadlineHolder.exit(prev);
             BaseUnit.removeCurrentId();

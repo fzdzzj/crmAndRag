@@ -77,7 +77,7 @@ class AiChatStreamErrorRecovery {
       if (activeStream.tryMarkFinished()) {
         AiChatBudgetFallbackSupport.cancelActiveTurnBudget(activeStream);
         finalizer.disposeSubscription(activeStream);
-        Usage usage = AiChatBudgetFallbackSupport.accumulatedUsage(activeStream);
+        Usage usage = AiChatTokenSettlementSupport.accumulatedUsage(activeStream);
         try {
           String answer = activeStream.getPartialAnswer().toString();
           if (!answer.isBlank()) {
@@ -177,6 +177,7 @@ class AiChatStreamErrorRecovery {
       result = false;
     } else {
       log.warn("主模型失败，切换备用模型: {}, sessionId={}", fallbackModel, activeStream.getSessionId());
+      AiChatTokenSettlementSupport.commitActiveStepUsage(activeStream);
       resubscriber.resubscribe(activeStream, context.forFallback(fallbackModel));
       result = true;
     }
@@ -210,6 +211,7 @@ class AiChatStreamErrorRecovery {
             activeStream.getSessionId(),
             context.connectionRetry() + 1,
             delayMillis);
+        AiChatTokenSettlementSupport.commitActiveStepUsage(activeStream);
         Schedulers.parallel()
             .schedule(
                 () -> {
@@ -236,7 +238,7 @@ class AiChatStreamErrorRecovery {
   void handleStreamCancelled(AiStreamRegistry.ActiveStream activeStream, Long sessionId) {
     try {
       if (activeStream.tryMarkFinished()) {
-        AiChatBudgetFallbackSupport.recordCancelledAndPersist(activeStream, finalizer, metrics);
+        AiChatTokenSettlementSupport.recordCancelledAndPersist(activeStream, finalizer, metrics);
       }
     } finally {
       aiStreamRegistry.remove(sessionId, activeStream);
@@ -255,7 +257,7 @@ class AiChatStreamErrorRecovery {
     } else {
       try {
         if (activeStream.tryMarkFinished()) {
-          AiChatBudgetFallbackSupport.recordCancelledAndPersist(activeStream, finalizer, metrics);
+          AiChatTokenSettlementSupport.recordCancelledAndPersist(activeStream, finalizer, metrics);
         }
         finalizer.disposeSubscription(activeStream);
         try {
@@ -284,7 +286,7 @@ class AiChatStreamErrorRecovery {
   void cleanupClaimed(AiStreamRegistry.ActiveStream activeStream, String reason) {
     try {
       finalizer.disposeSubscription(activeStream);
-      AiChatBudgetFallbackSupport.recordCancelledAndPersist(activeStream, finalizer, metrics);
+      AiChatTokenSettlementSupport.recordCancelledAndPersist(activeStream, finalizer, metrics);
       log.info("SSE 连接断开兜底清理, sessionId={}, reason={}", activeStream.getSessionId(), reason);
     } finally {
       aiStreamRegistry.remove(activeStream.getSessionId(), activeStream);

@@ -51,10 +51,12 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.function.FunctionToolCallback;
 import org.springframework.beans.factory.ObjectProvider;
@@ -627,6 +629,332 @@ class TurnExecutionRuntimeBoundariesTest {
             draftExecutors.executeCreateOrderDraft(Map.of("contractId", 5, "amount", 100), gen2Tc);
     assertThat(nextTurn.getPendingId()).isEqualTo("PA2026122700003");
     assertThat(submitCalls.get()).isEqualTo(3);
+  }
+
+  @Test
+  @DisplayName("R1超时：从实际工具派发入口触发协调器超时时立即调用工具线程登记的 Statement.cancel")
+  void coordinatorTimeout_fromRealToolDispatchEntry_immediatelyCancelsRegisteredJdbcStatement()
+      throws Exception {
+    TurnDeadlineStatementInterceptor interceptor = new TurnDeadlineStatementInterceptor();
+    StatementHandler handler = mock(StatementHandler.class);
+    Statement blockingStmt = mock(Statement.class);
+    CountDownLatch statementCancelCalled = new CountDownLatch(1);
+    AtomicBoolean closed = new AtomicBoolean(false);
+    when(blockingStmt.getQueryTimeout()).thenReturn(0);
+    when(blockingStmt.isClosed()).thenAnswer(inv -> closed.get());
+    org.mockito.Mockito.doAnswer(
+            inv -> {
+              statementCancelCalled.countDown();
+              return null;
+            })
+        .when(blockingStmt)
+        .cancel();
+
+    ToolCallback jdbcSlowTool =
+        buildTool(
+            "slowSqlQuery",
+            args -> {
+              try {
+                Invocation prepareInv =
+                    new Invocation(
+                        handler,
+                        StatementHandler.class.getMethod(
+                            "prepare", Connection.class, Integer.class),
+                        new Object[] {null, null}) {
+                      @Override
+                      public Object proceed() {
+                        return blockingStmt;
+                      }
+                    };
+                Statement stmt = (Statement) interceptor.intercept(prepareInv);
+                Invocation queryInv =
+                    new Invocation(
+                        handler,
+                        StatementHandler.class.getMethod(
+                            "query",
+                            Statement.class,
+                            org.apache.ibatis.session.ResultHandler.class),
+                        new Object[] {stmt, null}) {
+                      @Override
+                      public Object proceed() {
+                        try {
+                          // 等待 Statement.cancel() 被立即调用后再退出，模拟真实阻塞 JDBC 查询
+                          statementCancelCalled.await(5, TimeUnit.SECONDS);
+                        } catch (InterruptedException interrupted) {
+                          Thread.currentThread().interrupt();
+                        }
+                        return List.of();
+                      }
+                    };
+                interceptor.intercept(queryInv);
+              } catch (Throwable t) {
+                throw new RuntimeException(t);
+              }
+              return "{\"done\":true}";
+            });
+
+    // 1. 直接验证 AiToolCallCoordinator.executeBatch 超时后立即触发 Statement.cancel（尚未调用
+    // budget.cancelAllActive）
+    AiToolCallCoordinator coordinator = new AiToolCallCoordinator();
+    TurnExecutionBudget directBudget =
+        TurnExecutionBudget.withMillis("gen-coord-cancel", 80L, 5, 5, 1);
+    AiToolCallCoordinator.BatchExecutionResult batchResult =
+        coordinator.executeBatch(
+            List.of(new AssistantMessage.ToolCall("tc-1", "function", "slowSqlQuery", "{}")),
+            List.of(jdbcSlowTool),
+            Map.of(),
+            directBudget,
+            buildUser(42L));
+    assertThat(batchResult.deadlineExpired()).isTrue();
+    assertThat(statementCancelCalled.await(500, TimeUnit.MILLISECONDS)).isTrue();
+
+    // 2. 通过实际派发入口 AiChatStreamLifecycle.subscribe 验证慢工具超时取消与终态收尾
+    CountDownLatch lifecycleStmtCancelled = new CountDownLatch(1);
+    Statement lifecycleStmt = mock(Statement.class);
+    when(lifecycleStmt.getQueryTimeout()).thenReturn(0);
+    when(lifecycleStmt.isClosed()).thenReturn(false);
+    org.mockito.Mockito.doAnswer(
+            inv -> {
+              lifecycleStmtCancelled.countDown();
+              return null;
+            })
+        .when(lifecycleStmt)
+        .cancel();
+    ToolCallback lifecycleSqlTool =
+        buildTool(
+            "slowSqlLifecycle",
+            args -> {
+              try {
+                Invocation prepareInv =
+                    new Invocation(
+                        handler,
+                        StatementHandler.class.getMethod(
+                            "prepare", Connection.class, Integer.class),
+                        new Object[] {null, null}) {
+                      @Override
+                      public Object proceed() {
+                        return lifecycleStmt;
+                      }
+                    };
+                Statement stmt = (Statement) interceptor.intercept(prepareInv);
+                Invocation queryInv =
+                    new Invocation(
+                        handler,
+                        StatementHandler.class.getMethod(
+                            "query",
+                            Statement.class,
+                            org.apache.ibatis.session.ResultHandler.class),
+                        new Object[] {stmt, null}) {
+                      @Override
+                      public Object proceed() {
+                        try {
+                          lifecycleStmtCancelled.await(5, TimeUnit.SECONDS);
+                        } catch (InterruptedException interrupted) {
+                          Thread.currentThread().interrupt();
+                        }
+                        return List.of();
+                      }
+                    };
+                interceptor.intercept(queryInv);
+              } catch (Throwable t) {
+                throw new RuntimeException(t);
+              }
+              return "{}";
+            });
+    ChatResponse lcSlowResp =
+        toolCallResponse(
+            List.of(new AssistantMessage.ToolCall("lc-1", "function", "slowSqlLifecycle", "{}")),
+            5,
+            5,
+            10);
+    when(modelProvider.streamChat(any(Prompt.class), any(ModelCallOptions.class)))
+        .thenReturn(Flux.just(lcSlowResp));
+    RecordingSseEmitter emitter = new RecordingSseEmitter();
+    TurnExecutionBudget lcBudget = TurnExecutionBudget.withMillis("gen-lc-jdbc", 100L, 5, 5, 1);
+    AiStreamRegistry.ActiveStream active =
+        new AiStreamRegistry.ActiveStream(9L, emitter, "gen-lc-jdbc");
+    active.setAssistantMessageId(94L);
+    active.setContext(
+        AiChatStreamContext.initial(
+            9L,
+            emitter,
+            new ArrayList<>(List.of(new UserMessage("实际派发超时测试"))),
+            List.of(lifecycleSqlTool),
+            System.currentTimeMillis(),
+            buildUser(42L),
+            false,
+            lcBudget));
+    registry.register(9L, active);
+    when(assistantMessageStore.complete(eq(94L), anyString(), anyString(), eq(10)))
+        .thenReturn(true);
+
+    lifecycle.subscribe(active, active.getContext());
+
+    assertThat(lifecycleStmtCancelled.await(1, TimeUnit.SECONDS)).isTrue();
+    assertThat(active.isFinished()).isTrue();
+    assertThat(lcBudget.stopReason()).isEqualTo(TurnExecutionBudget.REASON_TOTAL_TIMEOUT);
+  }
+
+  @Test
+  @DisplayName("R1钩子清理：prepare 成功但未进入 query/update（parameterize 异常或作用域退出/关闭）时清理取消钩子")
+  void statementInterceptor_cleansUpHooksWhenPrepareSucceedsWithoutQueryOrUpdate()
+      throws Throwable {
+    TurnDeadlineStatementInterceptor interceptor = new TurnDeadlineStatementInterceptor();
+    StatementHandler handler = mock(StatementHandler.class);
+
+    // 场景 A：prepare 成功 → parameterize 抛异常（未进入 query/update）→ 钩子必须立即清理
+    Statement stmtParamFail = mock(Statement.class);
+    when(stmtParamFail.getQueryTimeout()).thenReturn(0);
+    lenient().when(stmtParamFail.isClosed()).thenReturn(false);
+
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    TurnExecutionDeadlineHolder.DeadlineScope prev = TurnExecutionDeadlineHolder.enter(deadline);
+    try {
+      Invocation prepareInv =
+          new Invocation(
+              handler,
+              StatementHandler.class.getMethod("prepare", Connection.class, Integer.class),
+              new Object[] {null, null}) {
+            @Override
+            public Object proceed() {
+              return stmtParamFail;
+            }
+          };
+      interceptor.intercept(prepareInv);
+      Invocation paramInv =
+          new Invocation(
+              handler,
+              StatementHandler.class.getMethod("parameterize", Statement.class),
+              new Object[] {stmtParamFail}) {
+            @Override
+            public Object proceed() {
+              throw new IllegalStateException("参数绑定失败");
+            }
+          };
+      org.assertj.core.api.Assertions.assertThatThrownBy(() -> interceptor.intercept(paramInv))
+          .isInstanceOf(IllegalStateException.class);
+      TurnExecutionDeadlineHolder.current().cancel();
+      verify(stmtParamFail, org.mockito.Mockito.never()).cancel();
+    } finally {
+      TurnExecutionDeadlineHolder.exit(prev);
+    }
+    Map<?, ?> hooksMap = (Map<?, ?>) ReflectionTestUtils.getField(interceptor, "registeredHooks");
+    assertThat(hooksMap).isEmpty();
+
+    // 场景 B：prepare 成功 → 未调用 parameterize/query/update 直接退出作用域 → 退出时清理拦截器登记与作用域钩子
+    Statement stmtAbandoned = mock(Statement.class);
+    when(stmtAbandoned.getQueryTimeout()).thenReturn(0);
+    lenient().when(stmtAbandoned.isClosed()).thenReturn(false);
+    TurnExecutionDeadlineHolder.DeadlineScope prev2 =
+        TurnExecutionDeadlineHolder.enter(System.nanoTime() + TimeUnit.SECONDS.toNanos(10));
+    TurnExecutionDeadlineHolder.DeadlineScope scope2 = TurnExecutionDeadlineHolder.current();
+    try {
+      Invocation prepareInv2 =
+          new Invocation(
+              handler,
+              StatementHandler.class.getMethod("prepare", Connection.class, Integer.class),
+              new Object[] {null, null}) {
+            @Override
+            public Object proceed() {
+              return stmtAbandoned;
+            }
+          };
+      interceptor.intercept(prepareInv2);
+      assertThat(hooksMap).hasSize(1);
+    } finally {
+      TurnExecutionDeadlineHolder.exit(prev2);
+    }
+    assertThat(hooksMap).isEmpty();
+    scope2.cancel();
+    verify(stmtAbandoned, org.mockito.Mockito.never()).cancel();
+  }
+
+  @Test
+  @DisplayName("R1兼容路径：缺少 ModelProvider、thinking 关闭且未指定模型时，ChatClient 仍关闭内部工具环并由同一外层预算计数和派发")
+  @SuppressWarnings("unchecked")
+  void
+      chatClientCompatibilityPath_withoutModelProviderThinkingOrModelOverride_usesOuterBudgetAndCoordinator()
+          throws InterruptedException {
+    ObjectProvider<ModelProvider> emptyModelProvider = mock(ObjectProvider.class);
+    when(emptyModelProvider.getIfAvailable()).thenReturn(null);
+    ReflectionTestUtils.setField(lifecycle, "modelProviderProvider", emptyModelProvider);
+
+    ChatModel fakeChatModel = mock(ChatModel.class);
+    ChatClient.Builder realBuilder = ChatClient.builder(fakeChatModel);
+    ReflectionTestUtils.setField(lifecycle, "chatClientBuilder", realBuilder);
+
+    AtomicInteger executedTools = new AtomicInteger(0);
+    ToolCallback queryTool =
+        buildTool(
+            "queryContract",
+            args -> {
+              int n = executedTools.incrementAndGet();
+              return "{\"contract\":\"CC-" + n + "\"}";
+            });
+
+    List<ToolCallingChatOptions> capturedOptions = new ArrayList<>();
+    AtomicInteger modelCalls = new AtomicInteger(0);
+    when(fakeChatModel.stream(any(Prompt.class)))
+        .thenAnswer(
+            inv -> {
+              Prompt prompt = inv.getArgument(0);
+              assertThat(prompt.getOptions()).isInstanceOf(ToolCallingChatOptions.class);
+              ToolCallingChatOptions toolOpts = (ToolCallingChatOptions) prompt.getOptions();
+              capturedOptions.add(toolOpts);
+              assertThat(toolOpts.getInternalToolExecutionEnabled()).isEqualTo(Boolean.FALSE);
+              int step = modelCalls.incrementAndGet();
+              if (step <= 3 && !toolOpts.getToolCallbacks().isEmpty()) {
+                return Flux.just(
+                    toolCallResponse(
+                        List.of(
+                            new AssistantMessage.ToolCall(
+                                "cc-" + step,
+                                "function",
+                                "queryContract",
+                                "{\"page\":" + step + "}")),
+                        10,
+                        5,
+                        15));
+              }
+              assertThat(toolOpts.getToolCallbacks()).isEmpty();
+              return Flux.just(textResponse("兼容路径基于 CC-1 和 CC-2 完成汇总。", 20, 10, 30));
+            });
+
+    RecordingSseEmitter emitter = new RecordingSseEmitter();
+    TurnExecutionBudget budget = TurnExecutionBudget.create("gen-cc-compat", 30, 6, 2, 1);
+    AiStreamRegistry.ActiveStream active =
+        new AiStreamRegistry.ActiveStream(9L, emitter, "gen-cc-compat");
+    active.setAssistantMessageId(95L);
+    // thinking=false, modelOverride=null
+    active.setContext(
+        AiChatStreamContext.initial(
+            9L,
+            emitter,
+            new ArrayList<>(List.of(new UserMessage("兼容路径查合同"))),
+            List.of(queryTool),
+            System.currentTimeMillis(),
+            buildUser(42L),
+            false,
+            budget));
+    registry.register(9L, active);
+    when(assistantMessageStore.complete(eq(95L), anyString(), anyString(), eq(75)))
+        .thenReturn(true);
+
+    lifecycle.subscribe(active, active.getContext());
+    long compatDeadline = System.currentTimeMillis() + 5000L;
+    while (!active.isCompleted() && System.currentTimeMillis() < compatDeadline) {
+      Thread.sleep(10L);
+    }
+
+    assertThat(active.isFinished()).isTrue();
+    assertThat(executedTools.get()).isEqualTo(2);
+    assertThat(budget.toolCallsUsed()).isEqualTo(2);
+    assertThat(budget.modelCallsUsed()).isEqualTo(4);
+    assertThat(capturedOptions).hasSize(4);
+    assertThat(active.getPartialAnswer().toString()).contains("CC-1").contains("CC-2");
+    ArgumentCaptor<TokenUsageRecord> usageCaptor = ArgumentCaptor.forClass(TokenUsageRecord.class);
+    verify(tokenUsageRecorder, times(1)).record(usageCaptor.capture());
+    assertThat(usageCaptor.getValue().totalTokens()).isEqualTo(75L);
   }
 
   private ToolCallback buildTool(

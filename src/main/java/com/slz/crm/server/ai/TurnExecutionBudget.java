@@ -222,8 +222,16 @@ public final class TurnExecutionBudget {
     return !cancelled.get() && !isDeadlineExpired() && modelCallsUsed.get() < maxModelCalls;
   }
 
-  public void recordModelStepUsage(Usage usage) {
-    usageLedger.recordModelStepUsage(usage);
+  public TurnExecutionUsageLedger.StepUsageTracker startModelStepUsage() {
+    return usageLedger.startModelStepUsage();
+  }
+
+  public void updateActiveStepUsage(Usage usage) {
+    usageLedger.updateActiveStepUsage(usage);
+  }
+
+  public void commitStepUsage(TurnExecutionUsageLedger.StepUsageTracker tracker, Usage fallback) {
+    usageLedger.commitStepUsage(tracker, fallback);
   }
 
   public Usage accumulatedUsageSnapshot() {

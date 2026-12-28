@@ -56,6 +56,36 @@ class AiConversationMemoryServiceImplTest {
   }
 
   @Test
+  void ensureMemory_refreshesExistingRowAndRecreatesIfConcurrentlyDeleted() {
+    AiConversationMemoryEntity existing = new AiConversationMemoryEntity();
+    existing.setId(5L);
+    existing.setSessionId(9L);
+    existing.setUserId(42L);
+    existing.setVersion(2);
+    existing.setUpdatedTime(java.time.LocalDateTime.now().minusMinutes(25));
+    doReturn(existing).when(service).findBySessionId(9L);
+    when(mapper.updateById(existing)).thenReturn(1);
+
+    AiConversationMemoryEntity renewed = service.ensureMemory(9L, 42L);
+    assertThat(renewed).isSameAs(existing);
+    verify(mapper).updateById(existing);
+
+    // 若更新时已被清理并发删除（updateById 返回 0 且回读为 null），应安全重建新行
+    AiConversationMemoryEntity deleting = new AiConversationMemoryEntity();
+    deleting.setId(6L);
+    deleting.setSessionId(10L);
+    deleting.setUserId(42L);
+    deleting.setVersion(1);
+    doReturn(deleting, (AiConversationMemoryEntity) null).when(service).findBySessionId(10L);
+    when(mapper.updateById(deleting)).thenReturn(0);
+
+    AiConversationMemoryEntity recreated = service.ensureMemory(10L, 42L);
+    assertThat(recreated).isNotSameAs(deleting);
+    assertThat(recreated.getSessionId()).isEqualTo(10L);
+    assertThat(recreated.getVersion()).isZero();
+  }
+
+  @Test
   void updateMemory_requiresPersistedOptimisticRow() {
     AiConversationMemoryEntity invalid = new AiConversationMemoryEntity();
     assertThat(service.updateMemory(invalid)).isFalse();

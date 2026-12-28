@@ -4,8 +4,10 @@ import com.slz.crm.platform.resilience.TurnExecutionDeadlineHolder;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import org.apache.ibatis.executor.statement.StatementHandler;
 import org.apache.ibatis.plugin.Interceptor;
@@ -27,16 +29,24 @@ import org.springframework.stereotype.Component;
       args = {Connection.class, Integer.class}),
   @Signature(
       type = StatementHandler.class,
+      method = "parameterize",
+      args = {Statement.class}),
+  @Signature(
+      type = StatementHandler.class,
       method = "query",
       args = {Statement.class, ResultHandler.class}),
   @Signature(
       type = StatementHandler.class,
       method = "update",
+      args = {Statement.class}),
+  @Signature(
+      type = StatementHandler.class,
+      method = "batch",
       args = {Statement.class})
 })
 public class TurnDeadlineStatementInterceptor implements Interceptor {
 
-  private final Map<Statement, Runnable> registeredHooks =
+  private final Map<Statement, HookRegistration> registeredHooks =
       Collections.synchronizedMap(new IdentityHashMap<>());
 
   @Override
@@ -45,6 +55,8 @@ public class TurnDeadlineStatementInterceptor implements Interceptor {
     Object result;
     if ("prepare".equals(methodName)) {
       result = handlePrepare(invocation);
+    } else if ("parameterize".equals(methodName)) {
+      result = handleParameterize(invocation);
     } else {
       result = handleExecute(invocation);
     }
@@ -52,34 +64,86 @@ public class TurnDeadlineStatementInterceptor implements Interceptor {
   }
 
   private Object handlePrepare(Invocation invocation) throws Throwable {
+    sweepClosedStatements();
     Object prepared = invocation.proceed();
     Integer remainingSeconds = TurnExecutionDeadlineHolder.remainingSecondsCeil();
-    if (remainingSeconds != null && prepared instanceof Statement statement) {
+    TurnExecutionDeadlineHolder.DeadlineScope scope = TurnExecutionDeadlineHolder.current();
+    if (remainingSeconds != null && scope != null && prepared instanceof Statement statement) {
       applyTimeout(statement, remainingSeconds);
-      Runnable hook =
-          TurnExecutionDeadlineHolder.registerCancelHook(() -> cancelQuietly(statement));
-      if (hook != null) {
-        registeredHooks.put(statement, hook);
-      }
+      Runnable cancelHook = () -> cancelQuietly(statement);
+      Runnable exitCleanup = () -> cleanupRegistration(statement);
+      scope.registerCancelHook(cancelHook);
+      scope.registerExitCleanup(exitCleanup);
+      registeredHooks.put(statement, new HookRegistration(scope, cancelHook, exitCleanup));
     }
     return prepared;
   }
 
+  private Object handleParameterize(Invocation invocation) throws Throwable {
+    Statement statement = statementFromArgs(invocation);
+    try {
+      return invocation.proceed();
+    } catch (Throwable error) {
+      cleanupRegistration(statement);
+      throw error;
+    }
+  }
+
   private Object handleExecute(Invocation invocation) throws Throwable {
-    Object[] args = invocation.getArgs();
-    Statement statement =
-        args != null && args.length > 0 && args[0] instanceof Statement s ? s : null;
+    Statement statement = statementFromArgs(invocation);
     try {
       return invocation.proceed();
     } finally {
-      if (statement != null) {
-        Runnable hook = registeredHooks.remove(statement);
-        if (hook != null) {
-          TurnExecutionDeadlineHolder.unregisterCancelHook(hook);
+      cleanupRegistration(statement);
+    }
+  }
+
+  private Statement statementFromArgs(Invocation invocation) {
+    Object[] args = invocation.getArgs();
+    return args != null && args.length > 0 && args[0] instanceof Statement s ? s : null;
+  }
+
+  private void cleanupRegistration(Statement statement) {
+    if (statement == null) {
+      return;
+    }
+    HookRegistration registration = registeredHooks.remove(statement);
+    if (registration != null && registration.scope != null) {
+      registration.scope.unregisterCancelHook(registration.cancelHook);
+      registration.scope.unregisterExitCleanup(registration.exitCleanup);
+    }
+  }
+
+  private void sweepClosedStatements() {
+    if (registeredHooks.isEmpty()) {
+      return;
+    }
+    List<Statement> stale = new ArrayList<>();
+    synchronized (registeredHooks) {
+      for (Map.Entry<Statement, HookRegistration> entry : registeredHooks.entrySet()) {
+        Statement statement = entry.getKey();
+        if (isClosedQuietly(statement) || entry.getValue().scope.isCancelled()) {
+          stale.add(statement);
         }
       }
     }
+    for (Statement statement : stale) {
+      cleanupRegistration(statement);
+    }
   }
+
+  private boolean isClosedQuietly(Statement statement) {
+    boolean closed = false;
+    try {
+      closed = statement.isClosed();
+    } catch (SQLException ignored) {
+      closed = true;
+    }
+    return closed;
+  }
+
+  private record HookRegistration(
+      TurnExecutionDeadlineHolder.DeadlineScope scope, Runnable cancelHook, Runnable exitCleanup) {}
 
   private void applyTimeout(Statement statement, int remainingSeconds) {
     try {

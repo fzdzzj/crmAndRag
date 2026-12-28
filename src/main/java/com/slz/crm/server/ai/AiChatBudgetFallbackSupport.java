@@ -1,10 +1,6 @@
 package com.slz.crm.server.ai;
 
 import com.slz.crm.platform.contract.SourceReference;
-import com.slz.crm.platform.contract.TokenUsageRecord;
-import com.slz.crm.platform.contract.TokenUsageRecorder;
-import com.slz.crm.platform.contract.TokenUsageType;
-import com.slz.crm.platform.token.TokenBudgetService;
 import com.slz.crm.server.properties.AiProperties;
 import java.io.IOException;
 import java.time.Duration;
@@ -14,69 +10,12 @@ import java.util.Map;
 import java.util.concurrent.TimeoutException;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
-import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.model.tool.DefaultToolCallingChatOptions;
 
-/** 终态 Token 结算与预算触顶证据收尾协作类（无状态静态工具）。 */
+/** 预算触顶证据收尾、单步超时与兼容选项装配协作类（无状态静态工具）。 */
 final class AiChatBudgetFallbackSupport {
 
   private AiChatBudgetFallbackSupport() {}
-
-  static void settleOrRecordUsage(
-      AiStreamRegistry.ActiveStream activeStream,
-      String model,
-      Usage usage,
-      boolean success,
-      TokenUsageRecorder recorder,
-      TokenBudgetService budgetService) {
-    AiChatStreamContext context = activeStream.getContext();
-    Long userId =
-        context == null || context.currentUser() == null ? null : context.currentUser().getId();
-    String userIdRef = userId == null ? "user:system" : "user:" + userId;
-    String sessionIdStr = String.valueOf(activeStream.getSessionId());
-    TokenUsageRecord record = buildUsageRecord(model, userIdRef, sessionIdStr, usage, success);
-    if (record != null) {
-      if (budgetService != null) {
-        budgetService.settle(activeStream.getGenerationId(), record, recorder);
-      } else if (recorder != null) {
-        recorder.record(record);
-      }
-    } else if (budgetService != null) {
-      if (success) {
-        TokenUsageRecord missingUsage =
-            new TokenUsageRecord(
-                model, userIdRef, sessionIdStr, null, TokenUsageType.CHAT, null, null, null, true);
-        budgetService.settle(activeStream.getGenerationId(), missingUsage, recorder);
-      } else {
-        budgetService.release(activeStream.getGenerationId());
-      }
-    }
-  }
-
-  private static TokenUsageRecord buildUsageRecord(
-      String model, String userIdRef, String sessionIdStr, Usage usage, boolean success) {
-    TokenUsageRecord record = null;
-    if (usage != null) {
-      long promptTokens = usage.getPromptTokens() == null ? 0 : usage.getPromptTokens();
-      long completionTokens = usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens();
-      long totalTokens =
-          usage.getTotalTokens() == null ? promptTokens + completionTokens : usage.getTotalTokens();
-      if (promptTokens > 0 || completionTokens > 0 || totalTokens > 0) {
-        record =
-            new TokenUsageRecord(
-                model,
-                userIdRef,
-                sessionIdStr,
-                null,
-                TokenUsageType.CHAT,
-                promptTokens,
-                completionTokens,
-                totalTokens,
-                success);
-      }
-    }
-    return record;
-  }
 
   static String buildEvidenceAnswer(AiStreamRegistry.ActiveStream activeStream) {
     AiChatStreamContext context = activeStream.getContext();
@@ -114,13 +53,6 @@ final class AiChatBudgetFallbackSupport {
     }
   }
 
-  static Usage accumulatedUsage(AiStreamRegistry.ActiveStream activeStream) {
-    AiChatStreamContext context = activeStream.getContext();
-    return context == null || context.budget() == null
-        ? null
-        : context.budget().accumulatedUsageSnapshot();
-  }
-
   static Duration[] resolveStepTimeouts(
       TurnExecutionBudget budget, AiProperties aiProperties, Duration fallbackTimeout) {
     Integer firstSeconds = aiProperties.getFirstTokenTimeoutSeconds();
@@ -147,13 +79,6 @@ final class AiChatBudgetFallbackSupport {
     return total == null || total <= 0 ? 180L : total.longValue();
   }
 
-  static void releaseTokenBudget(
-      TokenBudgetService budgetService, AiStreamRegistry.ActiveStream activeStream) {
-    if (budgetService != null && activeStream != null) {
-      budgetService.release(activeStream.getGenerationId());
-    }
-  }
-
   static String lastUserMessage(List<Message> messages) {
     String result = "";
     if (messages != null) {
@@ -165,18 +90,6 @@ final class AiChatBudgetFallbackSupport {
       }
     }
     return result;
-  }
-
-  static void recordCancelledAndPersist(
-      AiStreamRegistry.ActiveStream activeStream,
-      AiChatStreamFinalizer finalizer,
-      AiChatMetrics metrics) {
-    cancelActiveTurnBudget(activeStream);
-    metrics.recordCancelled(
-        activeStream, finalizer.streamModel(activeStream), finalizer.streamFallback(activeStream));
-    Usage usage = accumulatedUsage(activeStream);
-    finalizer.persistInterrupted(activeStream, activeStream.getPartialAnswer().toString());
-    finalizer.recordTokenUsage(activeStream, finalizer.streamModel(activeStream), usage, false);
   }
 
   static Map<String, Object> buildToolContext(
@@ -198,11 +111,13 @@ final class AiChatBudgetFallbackSupport {
       String effectiveModel,
       boolean allowTools) {
     DefaultToolCallingChatOptions options = new DefaultToolCallingChatOptions();
-    options.setModel(effectiveModel);
+    if (effectiveModel != null && !effectiveModel.isBlank()) {
+      options.setModel(effectiveModel);
+    }
+    options.setInternalToolExecutionEnabled(Boolean.FALSE);
     if (allowTools && !context.toolCallbacks().isEmpty()) {
       options.setToolCallbacks(context.toolCallbacks());
       options.setToolContext(buildToolContext(activeStream, context, sessionId));
-      options.setInternalToolExecutionEnabled(Boolean.FALSE);
     } else {
       options.setToolCallbacks(List.of());
     }

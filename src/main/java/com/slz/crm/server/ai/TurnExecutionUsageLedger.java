@@ -26,9 +26,61 @@ final class TurnExecutionUsageLedger {
   private final List<String> toolEvidenceSnippets = Collections.synchronizedList(new ArrayList<>());
   private final Set<TurnExecutionDeadlineHolder.DeadlineScope> activeScopes =
       ConcurrentHashMap.newKeySet();
+  private final Object stepLock = new Object();
+  private StepUsageTracker activeStep;
+
+  StepUsageTracker startModelStepUsage() {
+    synchronized (stepLock) {
+      if (activeStep != null) {
+        activeStep.commitTo(this);
+      }
+      activeStep = new StepUsageTracker();
+      return activeStep;
+    }
+  }
+
+  void updateActiveStepUsage(Usage usage) {
+    if (!hasAnyUsage(usage)) {
+      return;
+    }
+    synchronized (stepLock) {
+      if (activeStep == null) {
+        activeStep = new StepUsageTracker();
+      }
+      activeStep.update(usage);
+    }
+  }
+
+  void commitStepUsage(StepUsageTracker tracker, Usage fallbackUsage) {
+    if (tracker != null) {
+      if (tracker.latestSnapshot() == null && hasAnyUsage(fallbackUsage)) {
+        tracker.update(fallbackUsage);
+      }
+      tracker.commitTo(this);
+    } else {
+      synchronized (stepLock) {
+        if (activeStep != null) {
+          if (activeStep.latestSnapshot() == null && hasAnyUsage(fallbackUsage)) {
+            activeStep.update(fallbackUsage);
+          }
+          activeStep.commitTo(this);
+        } else if (hasAnyUsage(fallbackUsage)) {
+          recordModelStepUsage(fallbackUsage);
+        }
+      }
+    }
+  }
+
+  void commitActiveStepUsage() {
+    synchronized (stepLock) {
+      if (activeStep != null) {
+        activeStep.commitTo(this);
+      }
+    }
+  }
 
   void recordModelStepUsage(Usage usage) {
-    if (usage == null) {
+    if (!hasAnyUsage(usage)) {
       return;
     }
     long prompt = usage.getPromptTokens() == null ? 0L : Math.max(0L, usage.getPromptTokens());
@@ -36,15 +88,25 @@ final class TurnExecutionUsageLedger {
         usage.getCompletionTokens() == null ? 0L : Math.max(0L, usage.getCompletionTokens());
     long total =
         usage.getTotalTokens() == null ? prompt + completion : Math.max(0L, usage.getTotalTokens());
-    if (prompt > 0L || completion > 0L || total > 0L) {
-      anyUsageRecorded.set(true);
-      totalPromptTokens.addAndGet(prompt);
-      totalCompletionTokens.addAndGet(completion);
-      totalTokens.addAndGet(total);
+    anyUsageRecorded.set(true);
+    totalPromptTokens.addAndGet(prompt);
+    totalCompletionTokens.addAndGet(completion);
+    totalTokens.addAndGet(total);
+  }
+
+  private static boolean hasAnyUsage(Usage usage) {
+    boolean result = false;
+    if (usage != null) {
+      int prompt = usage.getPromptTokens() == null ? 0 : usage.getPromptTokens();
+      int completion = usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens();
+      int total = usage.getTotalTokens() == null ? 0 : usage.getTotalTokens();
+      result = prompt > 0 || completion > 0 || total > 0;
     }
+    return result;
   }
 
   Usage accumulatedUsageSnapshot() {
+    commitActiveStepUsage();
     Usage result = null;
     if (anyUsageRecorded.get()) {
       long prompt = totalPromptTokens.get();
@@ -123,5 +185,27 @@ final class TurnExecutionUsageLedger {
       scope.cancel();
     }
     activeScopes.clear();
+  }
+
+  /** 单次模型调用的有效 usage 快照持有器：流中持续更新最新快照，步骤结束或异常终态时仅累计一次。 */
+  static final class StepUsageTracker {
+    private final AtomicBoolean committed = new AtomicBoolean(false);
+    private volatile Usage latestSnapshot;
+
+    void update(Usage usage) {
+      if (!committed.get() && usage != null) {
+        this.latestSnapshot = usage;
+      }
+    }
+
+    Usage latestSnapshot() {
+      return latestSnapshot;
+    }
+
+    void commitTo(TurnExecutionUsageLedger ledger) {
+      if (committed.compareAndSet(false, true)) {
+        ledger.recordModelStepUsage(latestSnapshot);
+      }
+    }
   }
 }

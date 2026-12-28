@@ -150,6 +150,8 @@ public class AiChatStreamLifecycle {
     AtomicBoolean thinkingFinished = new AtomicBoolean(false);
     org.springframework.ai.chat.metadata.Usage[] usageHolder =
         new org.springframework.ai.chat.metadata.Usage[1];
+    TurnExecutionUsageLedger.StepUsageTracker stepUsage =
+        budget == null ? null : budget.startModelStepUsage();
     List<AssistantMessage.ToolCall> stepToolCalls = new ArrayList<>();
     StringBuilder stepText = new StringBuilder();
 
@@ -177,6 +179,7 @@ public class AiChatStreamLifecycle {
                         activeStream,
                         context,
                         effectiveModel,
+                        stepUsage,
                         usageHolder,
                         thinkingFinished,
                         stepToolCalls,
@@ -197,14 +200,15 @@ public class AiChatStreamLifecycle {
       AiStreamRegistry.ActiveStream activeStream,
       AiChatStreamContext context,
       String effectiveModel,
+      TurnExecutionUsageLedger.StepUsageTracker stepUsage,
       org.springframework.ai.chat.metadata.Usage[] usageHolder,
       AtomicBoolean thinkingFinished,
       List<AssistantMessage.ToolCall> stepToolCalls,
       String stepText,
       boolean allowTools) {
     TurnExecutionBudget budget = context.budget();
-    if (budget != null && usageHolder[0] != null) {
-      budget.recordModelStepUsage(usageHolder[0]);
+    if (budget != null) {
+      budget.commitStepUsage(stepUsage, usageHolder[0]);
     }
     if (!stepToolCalls.isEmpty() && allowTools) {
       handleToolRound(
@@ -332,14 +336,15 @@ public class AiChatStreamLifecycle {
     } else {
       ChatClient.ChatClientRequestSpec requestSpec =
           chatClientBuilder.build().prompt().messages(context.messages());
-      if (context.thinking() || context.modelOverride() != null) {
-        // 兼容路径使用 Spring AI 通用 options；Provider 差异不再由业务层承载。
+      boolean hasTools = !context.toolCallbacks().isEmpty();
+      if (context.thinking() || context.modelOverride() != null || hasTools) {
+        // 兼容路径使用 Spring AI 通用 options；有工具时必须关闭内部工具环，交由外层预算与协调器派发。
         requestSpec =
             requestSpec.options(
                 AiChatBudgetFallbackSupport.buildFallbackOptions(
                     activeStream, context, sessionId, effectiveModel, allowTools));
       }
-      if (allowTools && !context.toolCallbacks().isEmpty()) {
+      if (allowTools && hasTools) {
         requestSpec =
             requestSpec
                 .toolCallbacks(context.toolCallbacks())

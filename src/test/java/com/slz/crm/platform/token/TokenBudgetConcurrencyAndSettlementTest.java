@@ -259,5 +259,43 @@ class TokenBudgetConcurrencyAndSettlementTest {
                         TokenBudgetScope.USER, "user:9", TokenUsageType.CHAT, 1000))
                 .allowed())
         .isTrue();
+
+    // 4. 预留先超时回收、真实用量后到：即使首次结算失败也可重试，最终真实用量必须按 generationId 入账一次，且不重复入账
+    AtomicInteger lateDbCalls = new AtomicInteger(0);
+    PlatformTokenUsageMapper lateUsageMapper = mock(PlatformTokenUsageMapper.class);
+    when(lateUsageMapper.insert(any(PlatformTokenUsageEntity.class)))
+        .thenAnswer(
+            inv -> {
+              if (lateDbCalls.incrementAndGet() == 1) {
+                throw new IllegalStateException("瞬时失败");
+              }
+              return 1;
+            });
+    ObjectProvider<PlatformTokenUsageMapper> lateProvider = mock(ObjectProvider.class);
+    when(lateProvider.getIfAvailable()).thenReturn(lateUsageMapper);
+    TokenUsageRecorderImpl lateRecorder = new TokenUsageRecorderImpl(lateProvider, registry);
+
+    assertThat(
+            service
+                .reserve(
+                    "gen-reclaim-late",
+                    new TokenBudgetRequest(
+                        TokenBudgetScope.USER, "user:10", TokenUsageType.CHAT, 500))
+                .allowed())
+        .isTrue();
+    epochMillis.addAndGet(11_000L);
+    // 触发过期回收，在途归零
+    assertThat(service.inFlightTokens(TokenBudgetScope.USER, "user:10")).isZero();
+
+    TokenUsageRecord lateRealUsage =
+        new TokenUsageRecord(
+            "qwen-plus", "user:10", "13", null, TokenUsageType.CHAT, 60L, 40L, 100L, true);
+    // 首次晚到结算失败，不重新占在途额度，且保留可重试能力
+    assertThat(service.settle("gen-reclaim-late", lateRealUsage, lateRecorder)).isFalse();
+    assertThat(service.inFlightTokens(TokenBudgetScope.USER, "user:10")).isZero();
+    // 重试晚到结算成功并仅成功入账一次；再次调用幂等跳过
+    assertThat(service.settle("gen-reclaim-late", lateRealUsage, lateRecorder)).isTrue();
+    assertThat(service.settle("gen-reclaim-late", lateRealUsage, lateRecorder)).isTrue();
+    verify(lateUsageMapper, times(2)).insert(any(PlatformTokenUsageEntity.class));
   }
 }

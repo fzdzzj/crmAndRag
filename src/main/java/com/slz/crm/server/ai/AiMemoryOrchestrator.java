@@ -17,6 +17,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
@@ -136,11 +137,11 @@ public class AiMemoryOrchestrator {
     }
   }
 
-  /** 清理长期未更新的记忆加工品；ai_message 原文保留，不影响历史查看。 */
+  /** 清理长期未更新的记忆加工品；只回收确实删除或失效的记忆对应的游标，保住活跃会话游标与在途摘要。 */
   @Scheduled(fixedDelayString = "${crm.ai.memory-cleanup-interval-ms:300000}")
   public void cleanupExpiredMemories() {
-    summarySupport.clearAllCursors();
     memoryService.deleteExpiredBefore(LocalDateTime.now().minusSeconds(memoryTtlSeconds));
+    summarySupport.reconcileCursorsAfterCleanup(memoryService);
   }
 
   /** 返回当前进程记录的会话摘要覆盖消息 ID（0 表示尚未覆盖任何出窗消息）。 */
@@ -181,9 +182,14 @@ public class AiMemoryOrchestrator {
         memoryService.restoreRecentProjection(
             sessionId, rawWindowMessages + SUMMARY_HISTORY_SCAN_EXTRA);
     if (projection.size() > rawWindowMessages) {
+      AiConversationMemoryEntity currentMemory = memoryService.findBySessionId(sessionId);
+      if (currentMemory == null) {
+        return;
+      }
+      Long expectedMemoryId = currentMemory.getId();
       List<AiMessageEntity> outOfWindow =
           projection.subList(0, projection.size() - rawWindowMessages);
-      long coveredId = summarySupport.getCoveredMessageId(sessionId);
+      long coveredId = summarySupport.getCoveredMessageId(sessionId, expectedMemoryId);
       List<AiMessageEntity> deltaTurns =
           summarySupport.selectUncoveredCompleteTurns(outOfWindow, coveredId);
       if (!deltaTurns.isEmpty()) {
@@ -196,7 +202,13 @@ public class AiMemoryOrchestrator {
               || !executor.tryExecute(
                   () ->
                       compressSummaryIncremental(
-                          sessionId, userId, deltaTurns, coveredId, targetCoveredId, state))) {
+                          sessionId,
+                          userId,
+                          expectedMemoryId,
+                          deltaTurns,
+                          coveredId,
+                          targetCoveredId,
+                          state))) {
             release(summaryInFlight, sessionId, state);
           }
         }
@@ -224,17 +236,19 @@ public class AiMemoryOrchestrator {
   private void compressSummaryIncremental(
       Long sessionId,
       Long userId,
+      Long expectedMemoryId,
       List<AiMessageEntity> deltaTurns,
       long expectedCursor,
       long targetCoveredId,
       AtomicBoolean state) {
     try {
       AiConversationMemoryEntity current = memoryService.findBySessionId(sessionId);
+      boolean validSnapshot = current != null && Objects.equals(expectedMemoryId, current.getId());
+      String priorSummary = validSnapshot ? current.getSummary() : null;
       String userInput =
-          current == null
-              ? null
-              : summarySupport.buildIncrementalInput(current.getSummary(), deltaTurns);
-      if (userInput != null && summarySupport.getCoveredMessageId(sessionId) < targetCoveredId) {
+          !validSnapshot ? null : summarySupport.buildIncrementalInput(priorSummary, deltaTurns);
+      if (userInput != null
+          && summarySupport.getCoveredMessageId(sessionId, expectedMemoryId) < targetCoveredId) {
         String instruction =
             """
             请把「已有历史摘要」与「新增待合并的早期完整对话」增量合并成一份事实性历史摘要，\
@@ -246,7 +260,13 @@ public class AiMemoryOrchestrator {
         if (!generatedSummary.isBlank()) {
           String summary = clampText(generatedSummary, SUMMARY_MAX_CHARS);
           summarySupport.commitWithMonotonicCursor(
-              memoryService, sessionId, expectedCursor, targetCoveredId, summary);
+              memoryService,
+              sessionId,
+              expectedMemoryId,
+              priorSummary,
+              expectedCursor,
+              targetCoveredId,
+              summary);
         }
       }
     } catch (Exception exception) {

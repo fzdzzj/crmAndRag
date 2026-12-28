@@ -31,8 +31,12 @@ public final class TurnExecutionDeadlineHolder {
     return previous;
   }
 
-  /** 恢复先前的截止时间作用域。 */
+  /** 恢复先前的截止时间作用域，并触发当前退出作用域登记的资源清理钩子。 */
   public static void exit(DeadlineScope previous) {
+    DeadlineScope exiting = CURRENT.get();
+    if (exiting != null) {
+      exiting.clearOnExit();
+    }
     if (previous == null) {
       CURRENT.remove();
     } else {
@@ -97,6 +101,7 @@ public final class TurnExecutionDeadlineHolder {
     private final long deadlineNanos;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private final List<Runnable> cancelHooks = new CopyOnWriteArrayList<>();
+    private final List<Runnable> exitCleanupHooks = new CopyOnWriteArrayList<>();
 
     public DeadlineScope(long deadlineNanos) {
       this.deadlineNanos = deadlineNanos;
@@ -110,7 +115,10 @@ public final class TurnExecutionDeadlineHolder {
       return cancelled.get();
     }
 
-    void registerCancelHook(Runnable hook) {
+    public void registerCancelHook(Runnable hook) {
+      if (hook == null) {
+        return;
+      }
       if (cancelled.get()) {
         runQuietly(hook);
       } else {
@@ -122,8 +130,30 @@ public final class TurnExecutionDeadlineHolder {
       }
     }
 
-    void unregisterCancelHook(Runnable hook) {
-      cancelHooks.remove(hook);
+    public void unregisterCancelHook(Runnable hook) {
+      if (hook != null) {
+        cancelHooks.remove(hook);
+      }
+    }
+
+    public void registerExitCleanup(Runnable cleanup) {
+      if (cleanup != null) {
+        exitCleanupHooks.add(cleanup);
+      }
+    }
+
+    public void unregisterExitCleanup(Runnable cleanup) {
+      if (cleanup != null) {
+        exitCleanupHooks.remove(cleanup);
+      }
+    }
+
+    void clearOnExit() {
+      for (Runnable cleanup : List.copyOf(exitCleanupHooks)) {
+        runQuietly(cleanup);
+      }
+      exitCleanupHooks.clear();
+      cancelHooks.clear();
     }
 
     /** 标记取消并触发全部已登记的底层资源收尾钩子。 */

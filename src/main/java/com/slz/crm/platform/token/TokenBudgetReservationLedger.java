@@ -70,18 +70,27 @@ final class TokenBudgetReservationLedger {
     } else {
       ReservationEntry entry = findOrCreateAdHoc(reservationId, usageRecord);
       synchronized (lockForScope(entry.scopeKey)) {
-        if (entry.status == ReservationStatus.SETTLED
-            || entry.status == ReservationStatus.RELEASED) {
+        TokenUsageRecord effectiveRecord = usageRecord != null ? usageRecord : entry.pendingRecord;
+        if (entry.usagePersisted) {
+          if (entry.isInFlight()) {
+            entry.status = ReservationStatus.SETTLED;
+          }
           settled = true;
-        } else if (entry.usagePersisted) {
-          entry.status = ReservationStatus.SETTLED;
+        } else if (effectiveRecord == null) {
+          if (entry.isInFlight()) {
+            entry.status = ReservationStatus.RELEASED;
+          }
           settled = true;
-        } else if (persistUsageSafely(usageRecord, recorder)) {
+        } else if (persistUsageSafely(effectiveRecord, recorder)) {
           entry.usagePersisted = true;
+          entry.pendingRecord = null;
           entry.status = ReservationStatus.SETTLED;
           settled = true;
         } else {
-          entry.status = ReservationStatus.SETTLEMENT_PENDING;
+          entry.pendingRecord = effectiveRecord;
+          if (entry.status != ReservationStatus.RELEASED) {
+            entry.status = ReservationStatus.SETTLEMENT_PENDING;
+          }
           settled = false;
         }
       }
@@ -179,13 +188,18 @@ final class TokenBudgetReservationLedger {
     return requested == null || reserved == null || requested == reserved;
   }
 
+  @SuppressWarnings("PMD.AvoidCatchingGenericException") // 兼容非TokenUsageRecorderImpl实现：记录异常转待重试状态
   private boolean persistUsageSafely(TokenUsageRecord usageRecord, TokenUsageRecorder recorder) {
     boolean ok = true;
     if (usageRecord != null && recorder != null) {
       if (recorder instanceof TokenUsageRecorderImpl impl) {
         ok = impl.tryRecord(usageRecord);
       } else {
-        recorder.record(usageRecord);
+        try {
+          recorder.record(usageRecord);
+        } catch (RuntimeException ignored) {
+          ok = false;
+        }
       }
     }
     return ok;
@@ -213,6 +227,7 @@ final class TokenBudgetReservationLedger {
     private final LocalDateTime expireAt;
     private ReservationStatus status = ReservationStatus.RESERVED;
     private boolean usagePersisted;
+    private TokenUsageRecord pendingRecord;
 
     private ReservationEntry(
         String scopeKey,
