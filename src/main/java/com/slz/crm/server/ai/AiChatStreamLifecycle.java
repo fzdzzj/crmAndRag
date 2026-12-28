@@ -214,9 +214,11 @@ public class AiChatStreamLifecycle {
       handleToolRound(
           activeStream, context, effectiveModel, stepToolCalls, stepText, thinkingFinished);
     } else {
+      org.springframework.ai.chat.metadata.Usage accumulated =
+          budget == null ? null : budget.accumulatedUsageSnapshot();
       org.springframework.ai.chat.metadata.Usage[] finalUsage =
-          budget != null && budget.accumulatedUsageSnapshot() != null
-              ? new org.springframework.ai.chat.metadata.Usage[] {budget.accumulatedUsageSnapshot()}
+          accumulated != null
+              ? new org.springframework.ai.chat.metadata.Usage[] {accumulated}
               : usageHolder;
       finalizer.finishStreamNormally(
           activeStream, context, effectiveModel, finalUsage, thinkingFinished);

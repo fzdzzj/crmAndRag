@@ -31,12 +31,14 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -52,11 +54,15 @@ import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.function.FunctionToolCallback;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
+import reactor.core.scheduler.Schedulers;
 
 /** R4 终态结算、单步快照累计、发送失败取消/释放、首结失败重试与已换下 emitter 续传顺序测试。 */
 @ExtendWith({MockitoExtension.class, ReactorOnErrorDroppedExtension.class})
@@ -319,6 +325,228 @@ class AiChatRuntimeSettlementBoundariesTest {
     f.close();
   }
 
+  @Test
+  @DisplayName("并发回归（首步 18 token）：completeModelStep 提交步用量与当前 emitter 心跳写失败交错时不漏计且预留归零")
+  @SuppressWarnings("unchecked")
+  void singleStepCompleteModelStepVsHeartbeatWriteFailure_records18TokensOnceAndClearsInFlight()
+      throws Exception {
+    Fixture f = new Fixture();
+    ModelProvider modelProvider = mock(ModelProvider.class);
+    ObjectProvider<ModelProvider> mpProvider = mock(ObjectProvider.class);
+    when(mpProvider.getIfAvailable()).thenReturn(modelProvider);
+    ReflectionTestUtils.setField(f.lifecycle, "modelProviderProvider", mpProvider);
+
+    AtomicBoolean pauseInCommit = new AtomicBoolean(false);
+    CountDownLatch commitEnteredLatch = new CountDownLatch(1);
+    CountDownLatch allowCommitProceedLatch = new CountDownLatch(1);
+    AtomicReference<Thread> modelStepThread = new AtomicReference<>();
+    Usage u18 = pausingUsage(10, 8, 18, pauseInCommit, commitEnteredLatch, allowCommitProceedLatch);
+
+    when(modelProvider.streamChat(any(Prompt.class), any(ModelCallOptions.class)))
+        .thenAnswer(
+            inv ->
+                Flux.just(chunk("首步回答", Map.of(), u18))
+                    .doOnComplete(() -> pauseInCommit.set(true))
+                    .subscribeOn(
+                        Schedulers.fromExecutor(
+                            command -> {
+                              Thread t = new Thread(command, "r4-single-step-complete");
+                              t.setDaemon(true);
+                              modelStepThread.set(t);
+                              t.start();
+                            })));
+
+    FailingEmitter emitter = new FailingEmitter();
+    AiStreamRegistry.ActiveStream active = f.active(emitter, "gen-r4-race-18", false, false);
+    f.reserve("gen-r4-race-18", 42L, 500);
+
+    f.lifecycle.subscribe(active, active.getContext());
+    assertThat(commitEnteredLatch.await(5, TimeUnit.SECONDS)).isTrue();
+
+    CountDownLatch heartbeatFailedLatch = new CountDownLatch(1);
+    emitter.failNextSend(heartbeatFailedLatch);
+    Thread heartbeatThread =
+        new Thread(() -> f.finalizer.sendHeartbeat(active), "r4-single-step-heartbeat-fail");
+    heartbeatThread.setDaemon(true);
+    heartbeatThread.start();
+
+    assertThat(heartbeatFailedLatch.await(5, TimeUnit.SECONDS)).isTrue();
+    awaitHeartbeatBlockedOnLedgerOrDone(heartbeatThread);
+    allowCommitProceedLatch.countDown();
+
+    heartbeatThread.join(5000);
+    modelStepThread.get().join(5000);
+
+    assertThat(heartbeatThread.isAlive()).isFalse();
+    assertThat(modelStepThread.get().isAlive()).isFalse();
+    assertThat(active.isFinished()).isTrue();
+    assertThat(f.budgetService.inFlightTokens(TokenBudgetScope.USER, "user:42")).isZero();
+    verify(f.usageMapper, times(1)).insert(any(PlatformTokenUsageEntity.class));
+    assertThat(f.insertedEntities).hasSize(1);
+    assertThat(f.insertedEntities.get(0).getTotalTokens()).isEqualTo(18);
+    f.close();
+  }
+
+  @Test
+  @DisplayName("并发回归（多步 11+18 token）：第 2 步 completeModelStep 与当前 emitter 心跳写失败交错时写入 29 token 且预留归零")
+  @SuppressWarnings("unchecked")
+  void multiStepCompleteModelStepVsHeartbeatWriteFailure_records29TokensOnceAndClearsInFlight()
+      throws Exception {
+    Fixture f = new Fixture();
+    ModelProvider modelProvider = mock(ModelProvider.class);
+    ObjectProvider<ModelProvider> mpProvider = mock(ObjectProvider.class);
+    when(mpProvider.getIfAvailable()).thenReturn(modelProvider);
+    ReflectionTestUtils.setField(f.lifecycle, "modelProviderProvider", mpProvider);
+
+    AtomicBoolean pauseInCommit = new AtomicBoolean(false);
+    CountDownLatch commitEnteredLatch = new CountDownLatch(1);
+    CountDownLatch allowCommitProceedLatch = new CountDownLatch(1);
+    AtomicReference<Thread> step1Thread = new AtomicReference<>();
+    AtomicReference<Thread> step2Thread = new AtomicReference<>();
+    Usage u11 = usage(6, 5, 11);
+    Usage u18 = pausingUsage(10, 8, 18, pauseInCommit, commitEnteredLatch, allowCommitProceedLatch);
+
+    AtomicInteger step = new AtomicInteger(0);
+    when(modelProvider.streamChat(any(Prompt.class), any(ModelCallOptions.class)))
+        .thenAnswer(
+            inv -> {
+              int currentStep = step.incrementAndGet();
+              if (currentStep == 1) {
+                return Flux.just(
+                        toolChunk(
+                            List.of(
+                                new AssistantMessage.ToolCall(
+                                    "call-1", "function", "echoTool", "{\"q\":\"hi\"}")),
+                            u11))
+                    .subscribeOn(
+                        Schedulers.fromExecutor(
+                            command -> {
+                              Thread t = new Thread(command, "r4-multi-step-1");
+                              t.setDaemon(true);
+                              step1Thread.set(t);
+                              t.start();
+                            }));
+              }
+              return Flux.just(chunk("最终回答", Map.of(), u18))
+                  .doOnComplete(() -> pauseInCommit.set(true))
+                  .subscribeOn(
+                      Schedulers.fromExecutor(
+                          command -> {
+                            Thread t = new Thread(command, "r4-multi-step-2");
+                            t.setDaemon(true);
+                            step2Thread.set(t);
+                            t.start();
+                          }));
+            });
+
+    ToolCallback echoTool =
+        FunctionToolCallback.<Map<String, Object>, String>builder(
+                "echoTool", args -> "{\"ok\":true}")
+            .description("echoTool")
+            .inputType(new ParameterizedTypeReference<Map<String, Object>>() {})
+            .build();
+    FailingEmitter emitter = new FailingEmitter();
+    AiStreamRegistry.ActiveStream active =
+        f.active(emitter, "gen-r4-race-29", false, false, List.of(echoTool));
+    f.reserve("gen-r4-race-29", 42L, 500);
+
+    f.lifecycle.subscribe(active, active.getContext());
+    assertThat(commitEnteredLatch.await(5, TimeUnit.SECONDS)).isTrue();
+
+    CountDownLatch heartbeatFailedLatch = new CountDownLatch(1);
+    emitter.failNextSend(heartbeatFailedLatch);
+    Thread heartbeatThread =
+        new Thread(() -> f.finalizer.sendHeartbeat(active), "r4-multi-step-heartbeat-fail");
+    heartbeatThread.setDaemon(true);
+    heartbeatThread.start();
+
+    assertThat(heartbeatFailedLatch.await(5, TimeUnit.SECONDS)).isTrue();
+    awaitHeartbeatBlockedOnLedgerOrDone(heartbeatThread);
+    allowCommitProceedLatch.countDown();
+
+    heartbeatThread.join(5000);
+    step2Thread.get().join(5000);
+    step1Thread.get().join(5000);
+
+    assertThat(heartbeatThread.isAlive()).isFalse();
+    assertThat(step2Thread.get().isAlive()).isFalse();
+    assertThat(step1Thread.get().isAlive()).isFalse();
+    assertThat(active.isFinished()).isTrue();
+    assertThat(f.budgetService.inFlightTokens(TokenBudgetScope.USER, "user:42")).isZero();
+    verify(f.usageMapper, times(1)).insert(any(PlatformTokenUsageEntity.class));
+    assertThat(f.insertedEntities).hasSize(1);
+    assertThat(f.insertedEntities.get(0).getTotalTokens()).isEqualTo(29);
+    f.close();
+  }
+
+  private static void awaitHeartbeatBlockedOnLedgerOrDone(Thread heartbeatThread) {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+    while (heartbeatThread.isAlive() && System.nanoTime() < deadline) {
+      if (heartbeatThread.getState() == Thread.State.BLOCKED) {
+        for (StackTraceElement frame : heartbeatThread.getStackTrace()) {
+          if (frame.getClassName().contains("TurnExecutionUsageLedger")) {
+            return;
+          }
+        }
+      }
+      Thread.onSpinWait();
+    }
+  }
+
+  private static Usage pausingUsage(
+      int prompt,
+      int completion,
+      int total,
+      AtomicBoolean pauseInCommit,
+      CountDownLatch enteredLatch,
+      CountDownLatch allowProceedLatch) {
+    return new Usage() {
+      @Override
+      public Integer getPromptTokens() {
+        if (pauseInCommit.compareAndSet(true, false)) {
+          enteredLatch.countDown();
+          try {
+            if (!allowProceedLatch.await(5, TimeUnit.SECONDS)) {
+              throw new AssertionError("timed out waiting allowCommitProceedLatch");
+            }
+          } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(interrupted);
+          }
+        }
+        return prompt;
+      }
+
+      @Override
+      public Integer getCompletionTokens() {
+        return completion;
+      }
+
+      @Override
+      public Integer getTotalTokens() {
+        return total;
+      }
+
+      @Override
+      public Object getNativeUsage() {
+        return null;
+      }
+    };
+  }
+
+  private static ChatResponse toolChunk(List<AssistantMessage.ToolCall> toolCalls, Usage usage) {
+    ChatResponse response = mock(ChatResponse.class);
+    Generation generation = mock(Generation.class);
+    lenient().when(response.getResult()).thenReturn(generation);
+    lenient()
+        .when(generation.getOutput())
+        .thenReturn(new AssistantMessage("", Map.of(), toolCalls));
+    ChatResponseMetadata responseMetadata = mock(ChatResponseMetadata.class);
+    lenient().when(response.getMetadata()).thenReturn(responseMetadata);
+    lenient().when(responseMetadata.getUsage()).thenReturn(usage);
+    return response;
+  }
+
   private static ChatResponse chunk(
       String text, Map<String, Object> metadata, int prompt, int completion, int total) {
     return chunk(text, metadata, usage(prompt, completion, total));
@@ -348,7 +576,7 @@ class AiChatRuntimeSettlementBoundariesTest {
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private final AiAssistantMessageStore store = mock(AiAssistantMessageStore.class);
     private final PlatformTokenUsageMapper usageMapper = mock(PlatformTokenUsageMapper.class);
-    private final List<PlatformTokenUsageEntity> insertedEntities = new ArrayList<>();
+    private final List<PlatformTokenUsageEntity> insertedEntities = new CopyOnWriteArrayList<>();
     private final TokenBudgetService budgetService;
     private final AiChatSseEventWriter writer;
     private final AiChatStreamFinalizer finalizer;
@@ -421,6 +649,15 @@ class AiChatRuntimeSettlementBoundariesTest {
 
     private AiStreamRegistry.ActiveStream active(
         RecordingEmitter emitter, String generationId, boolean thinking, boolean withReferences) {
+      return active(emitter, generationId, thinking, withReferences, List.of());
+    }
+
+    private AiStreamRegistry.ActiveStream active(
+        RecordingEmitter emitter,
+        String generationId,
+        boolean thinking,
+        boolean withReferences,
+        List<ToolCallback> toolCallbacks) {
       AiStreamRegistry.ActiveStream active =
           new AiStreamRegistry.ActiveStream(7L, emitter, generationId);
       active.setAssistantMessageId(70L);
@@ -442,7 +679,7 @@ class AiChatRuntimeSettlementBoundariesTest {
               7L,
               emitter,
               new ArrayList<>(List.of(new UserMessage("测试"))),
-              List.of(),
+              toolCallbacks,
               null,
               false,
               thinking,
@@ -516,14 +753,24 @@ class AiChatRuntimeSettlementBoundariesTest {
 
   private static final class FailingEmitter extends RecordingEmitter {
     private final AtomicInteger failNextSends = new AtomicInteger();
+    private final AtomicReference<CountDownLatch> onFailureLatch = new AtomicReference<>();
 
     void failNextSend() {
+      failNextSend(null);
+    }
+
+    void failNextSend(CountDownLatch onFailure) {
+      onFailureLatch.set(onFailure);
       failNextSends.incrementAndGet();
     }
 
     @Override
     public void send(SseEventBuilder event) throws IOException {
       if (failNextSends.getAndUpdate(v -> Math.max(0, v - 1)) > 0) {
+        CountDownLatch latch = onFailureLatch.getAndSet(null);
+        if (latch != null) {
+          latch.countDown();
+        }
         throw new IOException("test: emitter send failed");
       }
       super.send(event);
